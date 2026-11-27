@@ -1,0 +1,21 @@
+# Build & SCons artifacts
+build/
+.sconsign.dblite
+*.obj
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.dll
+*.exe
+
+# Local engine & godot-cpp SDK (large binaries > 100MB)
+godot/
+godot-cpp/
+
+# Godot local cache
+game/.godot/
+*.import
+
+# Keep GDExtension manifest
+!game/bin/dahuang.gdextension

@@ -1,0 +1,10 @@
+Import("sim_env")
+Import("obj_tag")
+
+sandbox_sources = sim_env.Glob("src/*.cpp")
+sandbox_objs = []
+for src in sandbox_sources:
+	obj = sim_env.Object(target="#/build/obj/sandbox_" + obj_tag + "/" + src.name.replace(".cpp", ""), source=src)
+	sandbox_objs.append(obj)
+
+Return("sandbox_objs")
