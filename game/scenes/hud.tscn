@@ -1,0 +1,520 @@
+[gd_scene load_steps=8 format=3]
+
+[ext_resource type="Script" path="res://scripts/hud_controller.gd" id="1_hud"]
+[ext_resource type="Script" path="res://scripts/inspector_panel.gd" id="2_ins"]
+[ext_resource type="Script" path="res://scripts/chronicle_panel.gd" id="3_chr"]
+[ext_resource type="Texture2D" path="res://assets/ui/icon_power_gather_qi.png" id="4_qi"]
+[ext_resource type="Texture2D" path="res://assets/ui/icon_power_thunder.png" id="5_th"]
+[ext_resource type="Texture2D" path="res://assets/ui/icon_power_enlighten.png" id="6_en"]
+[ext_resource type="Texture2D" path="res://assets/ui/deco_gold_divider.png" id="7_div"]
+
+[node name="HUD" type="CanvasLayer"]
+
+[node name="HudRoot" type="Control" parent="."]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("1_hud")
+
+[node name="TopBar" type="PanelContainer" parent="HudRoot"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 10
+anchor_right = 1.0
+offset_bottom = 52.0
+grow_horizontal = 2
+
+[node name="HBox" type="HBoxContainer" parent="HudRoot/TopBar"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="StatsGroup" type="HBoxContainer" parent="HudRoot/TopBar/HBox"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="YearLabel" type="Label" parent="HudRoot/TopBar/HBox/StatsGroup"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.831373, 0.705882, 0.458824, 1)
+theme_override_font_sizes/font_size = 15
+text = "大荒元年 · 立春"
+
+[node name="Sep1" type="Label" parent="HudRoot/TopBar/HBox/StatsGroup"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.607843, 0.627451, 0.65098, 0.6)
+text = "|"
+
+[node name="PopLabel" type="Label" parent="HudRoot/TopBar/HBox/StatsGroup"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.941176, 0.921569, 0.882353, 1)
+theme_override_font_sizes/font_size = 14
+text = "人族 0 (0氏)"
+
+[node name="Sep2" type="Label" parent="HudRoot/TopBar/HBox/StatsGroup"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.607843, 0.627451, 0.65098, 0.6)
+text = "|"
+
+[node name="GenLabel" type="Label" parent="HudRoot/TopBar/HBox/StatsGroup"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.941176, 0.921569, 0.882353, 1)
+theme_override_font_sizes/font_size = 14
+text = "最高第 0 代"
+
+[node name="Sep3" type="Label" parent="HudRoot/TopBar/HBox/StatsGroup"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.607843, 0.627451, 0.65098, 0.6)
+text = "|"
+
+[node name="BeastLabel" type="Label" parent="HudRoot/TopBar/HBox/StatsGroup"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.607843, 0.627451, 0.65098, 1)
+theme_override_font_sizes/font_size = 13
+text = "灵兽 0 · 凶兽 0"
+
+[node name="Spacer" type="Control" parent="HudRoot/TopBar/HBox"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="EssenceBar" type="ProgressBar" parent="HudRoot/TopBar/HBox"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(160, 24)
+layout_mode = 2
+size_flags_vertical = 4
+max_value = 300.0
+value = 100.0
+show_percentage = false
+
+[node name="EssenceLabel" type="Label" parent="HudRoot/TopBar/HBox/EssenceBar"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_colors/font_color = Color(0.941176, 0.921569, 0.882353, 1)
+theme_override_font_sizes/font_size = 12
+text = "天道本源 100/300"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="OverlayGroup" type="HBoxContainer" parent="HudRoot/TopBar/HBox"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="BtnOvCombined" type="Button" parent="HudRoot/TopBar/HBox/OverlayGroup"]
+unique_name_in_owner = true
+layout_mode = 2
+toggle_mode = true
+button_pressed = true
+text = "综合"
+
+[node name="BtnOvQi" type="Button" parent="HudRoot/TopBar/HBox/OverlayGroup"]
+unique_name_in_owner = true
+layout_mode = 2
+toggle_mode = true
+text = "灵气"
+
+[node name="BtnOvBlight" type="Button" parent="HudRoot/TopBar/HBox/OverlayGroup"]
+unique_name_in_owner = true
+layout_mode = 2
+toggle_mode = true
+text = "煞气"
+
+[node name="BtnOvFood" type="Button" parent="HudRoot/TopBar/HBox/OverlayGroup"]
+unique_name_in_owner = true
+layout_mode = 2
+toggle_mode = true
+text = "草食"
+
+[node name="BtnOvMeat" type="Button" parent="HudRoot/TopBar/HBox/OverlayGroup"]
+unique_name_in_owner = true
+layout_mode = 2
+toggle_mode = true
+text = "肉食"
+
+[node name="BtnOvOff" type="Button" parent="HudRoot/TopBar/HBox/OverlayGroup"]
+unique_name_in_owner = true
+layout_mode = 2
+toggle_mode = true
+button_pressed = true
+text = "关"
+
+[node name="VSep" type="VSeparator" parent="HudRoot/TopBar/HBox"]
+layout_mode = 2
+
+[node name="SpeedGroup" type="HBoxContainer" parent="HudRoot/TopBar/HBox"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="BtnPause" type="Button" parent="HudRoot/TopBar/HBox/SpeedGroup"]
+unique_name_in_owner = true
+layout_mode = 2
+toggle_mode = true
+text = "暂停"
+
+[node name="Btn1x" type="Button" parent="HudRoot/TopBar/HBox/SpeedGroup"]
+unique_name_in_owner = true
+layout_mode = 2
+toggle_mode = true
+button_pressed = true
+text = "1x"
+
+[node name="Btn10x" type="Button" parent="HudRoot/TopBar/HBox/SpeedGroup"]
+unique_name_in_owner = true
+layout_mode = 2
+toggle_mode = true
+text = "10x"
+
+[node name="Btn50x" type="Button" parent="HudRoot/TopBar/HBox/SpeedGroup"]
+unique_name_in_owner = true
+layout_mode = 2
+toggle_mode = true
+text = "50x"
+
+[node name="PowerDock" type="PanelContainer" parent="HudRoot"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 7
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -170.0
+offset_top = -132.0
+offset_right = 170.0
+offset_bottom = -16.0
+grow_horizontal = 2
+grow_vertical = 0
+
+[node name="HBox" type="HBoxContainer" parent="HudRoot/PowerDock"]
+layout_mode = 2
+theme_override_constants/separation = 22
+alignment = 1
+
+[node name="SlotGatherQi" type="VBoxContainer" parent="HudRoot/PowerDock/HBox"]
+layout_mode = 2
+theme_override_constants/separation = 2
+alignment = 1
+
+[node name="BtnGatherQi" type="TextureButton" parent="HudRoot/PowerDock/HBox/SlotGatherQi"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(64, 64)
+layout_mode = 2
+size_flags_horizontal = 4
+toggle_mode = true
+texture_normal = ExtResource("4_qi")
+ignore_texture_size = true
+stretch_mode = 5
+
+[node name="NameGatherQi" type="Label" parent="HudRoot/PowerDock/HBox/SlotGatherQi"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.941176, 0.921569, 0.882353, 1)
+theme_override_font_sizes/font_size = 12
+text = "[Q] 聚灵"
+horizontal_alignment = 1
+
+[node name="CostGatherQi" type="Label" parent="HudRoot/PowerDock/HBox/SlotGatherQi"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.831373, 0.705882, 0.458824, 1)
+theme_override_font_sizes/font_size = 11
+text = "30 本源"
+horizontal_alignment = 1
+
+[node name="SlotThunder" type="VBoxContainer" parent="HudRoot/PowerDock/HBox"]
+layout_mode = 2
+theme_override_constants/separation = 2
+alignment = 1
+
+[node name="BtnThunder" type="TextureButton" parent="HudRoot/PowerDock/HBox/SlotThunder"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(64, 64)
+layout_mode = 2
+size_flags_horizontal = 4
+toggle_mode = true
+texture_normal = ExtResource("5_th")
+ignore_texture_size = true
+stretch_mode = 5
+
+[node name="NameThunder" type="Label" parent="HudRoot/PowerDock/HBox/SlotThunder"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.941176, 0.921569, 0.882353, 1)
+theme_override_font_sizes/font_size = 12
+text = "[E] 天雷"
+horizontal_alignment = 1
+
+[node name="CostThunder" type="Label" parent="HudRoot/PowerDock/HBox/SlotThunder"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.831373, 0.705882, 0.458824, 1)
+theme_override_font_sizes/font_size = 11
+text = "45 本源"
+horizontal_alignment = 1
+
+[node name="SlotEnlighten" type="VBoxContainer" parent="HudRoot/PowerDock/HBox"]
+layout_mode = 2
+theme_override_constants/separation = 2
+alignment = 1
+
+[node name="BtnEnlighten" type="TextureButton" parent="HudRoot/PowerDock/HBox/SlotEnlighten"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(64, 64)
+layout_mode = 2
+size_flags_horizontal = 4
+toggle_mode = true
+texture_normal = ExtResource("6_en")
+ignore_texture_size = true
+stretch_mode = 5
+
+[node name="NameEnlighten" type="Label" parent="HudRoot/PowerDock/HBox/SlotEnlighten"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.941176, 0.921569, 0.882353, 1)
+theme_override_font_sizes/font_size = 12
+text = "[R] 启迪"
+horizontal_alignment = 1
+
+[node name="CostEnlighten" type="Label" parent="HudRoot/PowerDock/HBox/SlotEnlighten"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.831373, 0.705882, 0.458824, 1)
+theme_override_font_sizes/font_size = 11
+text = "60 本源"
+horizontal_alignment = 1
+
+[node name="ToastPanel" type="PanelContainer" parent="HudRoot"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -180.0
+offset_top = 62.0
+offset_right = 180.0
+offset_bottom = 96.0
+grow_horizontal = 2
+
+[node name="ToastLabel" type="Label" parent="HudRoot/ToastPanel"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.941176, 0.921569, 0.882353, 1)
+theme_override_font_sizes/font_size = 14
+text = "提示"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="ExtinctionModal" type="PanelContainer" parent="HudRoot"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -250.0
+offset_top = -140.0
+offset_right = 250.0
+offset_bottom = 140.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="VBox" type="VBoxContainer" parent="HudRoot/ExtinctionModal"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Title" type="Label" parent="HudRoot/ExtinctionModal/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.831373, 0.705882, 0.458824, 1)
+theme_override_font_sizes/font_size = 18
+text = "—— 天道纪终 ——"
+horizontal_alignment = 1
+
+[node name="Divider" type="TextureRect" parent="HudRoot/ExtinctionModal/VBox"]
+custom_minimum_size = Vector2(0, 14)
+layout_mode = 2
+texture = ExtResource("7_div")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="ExtinctionSummary" type="Label" parent="HudRoot/ExtinctionModal/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_colors/font_color = Color(0.941176, 0.921569, 0.882353, 1)
+theme_override_font_sizes/font_size = 14
+text = "人族薪火已尽"
+autowrap_mode = 2
+
+[node name="Btns" type="HBoxContainer" parent="HudRoot/ExtinctionModal/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 20
+alignment = 1
+
+[node name="BtnContinueObserve" type="Button" parent="HudRoot/ExtinctionModal/VBox/Btns"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(140, 34)
+layout_mode = 2
+text = "继续观演"
+
+[node name="BtnRestartWorld" type="Button" parent="HudRoot/ExtinctionModal/VBox/Btns"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(140, 34)
+layout_mode = 2
+text = "重辟大荒"
+
+[node name="InspectorPanel" type="PanelContainer" parent="."]
+visible = false
+offset_left = 14.0
+offset_top = 64.0
+offset_right = 324.0
+offset_bottom = 440.0
+script = ExtResource("2_ins")
+
+[node name="VBox" type="VBoxContainer" parent="InspectorPanel"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="Header" type="HBoxContainer" parent="InspectorPanel/VBox"]
+layout_mode = 2
+
+[node name="InspectorTitle" type="Label" parent="InspectorPanel/VBox/Header"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.831373, 0.705882, 0.458824, 1)
+theme_override_font_sizes/font_size = 17
+text = "天道洞察"
+
+[node name="InspectorCloseBtn" type="Button" parent="InspectorPanel/VBox/Header"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(28, 28)
+layout_mode = 2
+text = "×"
+
+[node name="InspectorSubtitle" type="Label" parent="InspectorPanel/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.607843, 0.627451, 0.65098, 1)
+theme_override_font_sizes/font_size = 12
+text = ""
+
+[node name="Divider1" type="TextureRect" parent="InspectorPanel/VBox"]
+custom_minimum_size = Vector2(0, 14)
+layout_mode = 2
+texture = ExtResource("7_div")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="InspectorBody" type="RichTextLabel" parent="InspectorPanel/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+bbcode_enabled = true
+text = ""
+fit_content = true
+scroll_active = false
+
+[node name="Divider2" type="TextureRect" parent="InspectorPanel/VBox"]
+custom_minimum_size = Vector2(0, 14)
+layout_mode = 2
+texture = ExtResource("7_div")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="TraitsSection" type="VBoxContainer" parent="InspectorPanel/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="TraitsHeader" type="Label" parent="InspectorPanel/VBox/TraitsSection"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.607843, 0.627451, 0.65098, 1)
+theme_override_font_sizes/font_size = 12
+text = "血脉特质"
+
+[node name="TraitsFlow" type="HFlowContainer" parent="InspectorPanel/VBox/TraitsSection"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/h_separation = 6
+theme_override_constants/v_separation = 6
+
+[node name="TechSection" type="VBoxContainer" parent="InspectorPanel/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="TechHeader" type="Label" parent="InspectorPanel/VBox/TechSection"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.607843, 0.627451, 0.65098, 1)
+theme_override_font_sizes/font_size = 12
+text = "传承技艺"
+
+[node name="TechFlow" type="HFlowContainer" parent="InspectorPanel/VBox/TechSection"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/h_separation = 6
+theme_override_constants/v_separation = 6
+
+[node name="Spacer" type="Control" parent="InspectorPanel/VBox"]
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="FollowToggle" type="CheckButton" parent="InspectorPanel/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.941176, 0.921569, 0.882353, 1)
+text = "锁定镜头跟随"
+
+[node name="ChroniclePanel" type="PanelContainer" parent="."]
+anchors_preset = 11
+anchor_left = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -334.0
+offset_top = 64.0
+offset_right = -14.0
+offset_bottom = -20.0
+grow_horizontal = 0
+grow_vertical = 2
+script = ExtResource("3_chr")
+
+[node name="VBox" type="VBoxContainer" parent="ChroniclePanel"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="TitleLabel" type="Label" parent="ChroniclePanel/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.831373, 0.705882, 0.458824, 1)
+theme_override_font_sizes/font_size = 18
+text = "大荒纪事"
+horizontal_alignment = 1
+
+[node name="Divider" type="TextureRect" parent="ChroniclePanel/VBox"]
+custom_minimum_size = Vector2(0, 16)
+layout_mode = 2
+texture = ExtResource("7_div")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="LogScroll" type="ScrollContainer" parent="ChroniclePanel/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+
+[node name="LogList" type="VBoxContainer" parent="ChroniclePanel/VBox/LogScroll"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 6

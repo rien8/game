@@ -200,33 +200,29 @@ struct Ray_hit {
 
 ### 4.4 模块目录与公开头
 
-`core/` 下的原生模块统一分 `include/` 与 `src/` 两层（新模块必须照此建目录）；
-本分支的原生核心整体在 `examples/sandbox-sim/core/`（`sandbox` / `bind` 两个模块）。
+`core/` 下的所有原生模块统一收口为 `core/include/<module>/` 与 `core/src/<module>/` 两层物理隔离结构（新模块必须照此建目录）：
 
 ```text
-core/<module>/
-├── include/
-│   └── <module>.h     # 唯一对外头：对外类型定义与纯函数声明
-└── src/
-    ├── *.cpp          # 实现
-    └── *.h            # 内部头（不对外暴露）
+core/
+├── include/               # 唯一公开头文件根目录（只存 .h 文件）
+│   ├── map/               # 例：PCG 地图模块对外接口与类型定义
+│   │   ├── map_types.h
+│   │   └── map_world.h
+│   ├── sandbox/           # 模拟核心对外头
+│   │   └── sandbox.h
+│   └── bind/              # GDExtension 绑定层对外头
+│       └── bind.h
+└── src/                   # 内部实现根目录（私有 .h + 全部 .cpp）
+    ├── map/               # 地图模块私有 .h 与 .cpp 实现
+    ├── sandbox/           # 模拟核心私有 .h 与 .cpp 实现
+    └── bind/              # 绑定层 .cpp 实现
 ```
 
-- `include/<module>.h` 是**唯一入口**：调用方只 include 它。类型多时可拆到
-  `include/<module>/*.h`（例：`core/combat` 的 `include/combat/*.h`），入口统一
-  include 这些子头；子头仍然是公开头，受同样约束。
-- 唯一的例外是 godot 边界层（`examples/sandbox-sim/core/bind/`）：它的 `include/bind.h` 与 `src/` 允许出现
-  godot / gdextension 头，因为这一层本来就要跨引擎 ABI；核心规则模块不许。
-- `include/` **只放**对外类型、常量与纯函数声明；不写实现、静态表、匿名命名空间。
-- `src/` 放 `.cpp` 与内部 `.h`；依赖方向只允许 `src → include`，
-  `include/` 不得 include `src/` 下的文件。
-- 公开头只依赖其它模块的公开头 / 纯数据头；实现细节留在 `src/`，
-  改实现不破坏调用方。
-- 与上层规则**双向引用**的模块（例：`core/technique` 要改 `core/combat` 的
-  `Actor` / `World`），不单独产静态库，由使用方 `SConscript` 一起编进同一个库，
-  避免链接循环；目录分层仍然保留。
-- 新模块 / 新源文件必须同步更新 `SConscript` 的 `CPPPATH` 与源文件匹配；
-  产物一律进 `build/`，不写源码树。
+- **`core/include/<module>/` 只存 `.h` 文件**：仅放置对外暴露的类型定义、常量与纯函数/类声明；严禁存放 `.cpp` 文件、函数实现、静态表或匿名命名空间。
+- **`core/src/<module>/` 存放不对外暴露的 `.h` 与全部 `.cpp`**：内部私有头文件放在 `core/src/<module>/` 下，**所有 `.cpp` 源文件必须位于 `core/src/` 中**；依赖方向只允许 `src → include`，`core/include/` 不得 `#include` 任何 `src/` 下的文件。
+- 唯一的例外是 godot 边界层（`core/include/bind/` 与 `core/src/bind/`）：允许引入 godot / gdextension 头，因为这一层本来就要跨引擎 ABI；其余核心规则模块（`map`、`sandbox` 等）严禁引入 godot 头，保证原生测试不用链 godot-cpp。
+- 公开头只依赖其它模块的公开头 / 纯数据头；实现细节留在 `core/src/`，改实现不破坏调用方。
+- 新模块 / 新源文件必须同步更新 `SConstruct` 的 `CPPPATH`（统一指向 `core/include`）与源文件匹配；产物一律进 `build/`，不写源码树。
 
 ### 4.5 Godot 边界
 
@@ -241,12 +237,13 @@ core/<module>/
 在改动目录执行（`rg` 不可用就用编辑器全局搜索）：
 
 ```powershell
-rg -n "\bthrow\b|\btry\b|\bcatch\b" examples core 2>$null
-rg -n "std::(pair|tuple)\s*<"      examples core 2>$null
-rg -n '#include\s+.*src/'          core/*/include 2>$null
+rg -n "\bthrow\b|\btry\b|\bcatch\b" core tests 2>$null
+rg -n "std::(pair|tuple)\s*<"      core tests 2>$null
+rg -n '#include\s+.*src/'          core/include 2>$null
+Get-ChildItem -Recurse -File core/include -Filter *.cpp
 ```
 
-三条都应无输出（§3.3 的例外要有注释说明）。然后：
+四条都应无输出（§3.3 的例外要有注释说明）。然后：
 
 ```powershell
 scripts\build-all.bat              :: 两个 target 都要过

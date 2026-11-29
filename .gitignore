@@ -19,3 +19,7 @@ game/.godot/
 
 # Keep GDExtension manifest
 !game/bin/dahuang.gdextension
+
+# External raw assets & docs
+assert/
+doc/google-driver/

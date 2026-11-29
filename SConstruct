@@ -42,7 +42,7 @@ def configure_cpp23(env, is_release):
 		if is_release:
 			env.AppendUnique(CCFLAGS=["/O2"])
 		else:
-			env.AppendUnique(CCFLAGS=["/Od", "/Zi", "/FS"])
+			env.AppendUnique(CCFLAGS=["/Od", "/Z7"])
 	else:
 		cxxflags += ["-std=c++23", "-fno-exceptions", "-Wall", "-Wextra"]
 		env.Replace(CXXFLAGS=cxxflags)
@@ -54,32 +54,44 @@ sim_env = Environment(tools=["default"])
 if sys.platform == "win32":
 	sim_env["is_msvc"] = True
 configure_cpp23(sim_env, is_release)
-sim_env.AppendUnique(CPPPATH=[Dir("core/sandbox/include")])
+sim_env.AppendUnique(CPPPATH=[Dir("core/include")])
 
-sandbox_objs = SConscript("core/sandbox/SConscript", exports={"sim_env": sim_env, "obj_tag": "cli_" + target})
+def compile_module(env, module_name, tag, shared=False):
+	sources = env.Glob(f"core/src/{module_name}/*.cpp")
+	objs = []
+	for src in sources:
+		obj_target = f"#/build/obj/{module_name}_{tag}/{src.name.replace('.cpp', '')}"
+		if shared:
+			objs.append(env.SharedObject(target=obj_target, source=src))
+		else:
+			objs.append(env.Object(target=obj_target, source=src))
+	return objs
+
+sandbox_objs = compile_module(sim_env, "sandbox", "cli_" + target, shared=False)
+map_objs = compile_module(sim_env, "map", "cli_" + target, shared=False)
 
 # ---------------------------------------------------------------------------
 # 3. 原生 CLI 生态验证程序 (build/bin/sim_cli.exe)
 # ---------------------------------------------------------------------------
 if build_cli:
 	cli_obj = sim_env.Object(target="#/build/obj/sim_cli_" + target + "/main", source=File("tests/sim_cli/main.cpp"))
-	cli_exe = sim_env.Program(target="#/build/bin/sim_cli", source=[cli_obj, sandbox_objs])
+	cli_exe = sim_env.Program(target="#/build/bin/sim_cli", source=[cli_obj, sandbox_objs, map_objs])
 	Default(cli_exe)
 
 # ---------------------------------------------------------------------------
 # 4. GDExtension 动态库 (game/bin/libdahuang.windows.<target>.x86_64.dll)
 # ---------------------------------------------------------------------------
-if build_gdext and os.path.isdir("core/bind/src"):
+if build_gdext and os.path.isdir("core/src/bind"):
 	configure_cpp23(ext_env, is_release)
-	ext_env.AppendUnique(CPPPATH=[Dir("core/sandbox/include"), Dir("core/bind/include")])
+	ext_env.AppendUnique(CPPPATH=[Dir("core/include")])
 
-	# 用与 godot-cpp 相同 CRT/编译选项构建 sandbox 静态对象供 DLL 链接
-	sandbox_ext_env = ext_env.Clone()
-	sandbox_ext_objs = SConscript("core/sandbox/SConscript", exports={"sim_env": sandbox_ext_env, "obj_tag": "ext_" + target})
-
-	bind_objs = SConscript("core/bind/SConscript", exports={"ext_env": ext_env})
+	# 用与 godot-cpp 相同 CRT/编译选项构建 sandbox 与 map 静态对象供 DLL 链接
+	core_ext_env = ext_env.Clone()
+	sandbox_ext_objs = compile_module(core_ext_env, "sandbox", "ext_" + target, shared=True)
+	map_ext_objs = compile_module(core_ext_env, "map", "ext_" + target, shared=True)
+	bind_objs = compile_module(ext_env, "bind", target, shared=True)
 	if bind_objs:
 		dll_name = f"game/bin/libdahuang.windows.{target}.x86_64.dll"
-		gdext_lib = ext_env.SharedLibrary(target=File(dll_name), source=[bind_objs, sandbox_ext_objs])
+		gdext_lib = ext_env.SharedLibrary(target=File(dll_name), source=[bind_objs, sandbox_ext_objs, map_ext_objs])
 		ext_env.NoCache(gdext_lib)
 		Default(gdext_lib)
