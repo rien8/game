@@ -32,3 +32,8 @@
 | Q25 | 兽袭致死 + 出生率（2‰/人/日）失衡：长跑人口 53→4（标准）→ 第 2 年 0（洪荒），A2/A4 无法达成 | P1.9 调 raid 强度/人口死亡比、提高出生率与住房上限、或给守卫减伤加权重（Q18 已定点） | P1.9（A2/A4） | P1.9 首轮矩阵后 |
 | Q26 | `snapshot.h` 只读、无重建 API，P1.7 出口门的"快照往返一致"用「字段长度 + consistent() + state_hash 扰动完备性」替代验证 | 保持现状；若 P3 桥接需要快照回放，再补 `restore()` | P3 | P3.1 前 |
 | Q27 | A2 的分聚落率若按 4 个规模档位统计，上限只有 75%（火种流亡者 3~5 人、无固定建筑，Phase 1 无法达到先遣队 15 人门槛），与 80% 门禁结构性冲突 | 已定：A2 只在三个殖民档位（小型氏族/中型部族/迁徙大部）上统计，矩阵报告单列「eligible」聚合；流亡者的扩张机制留待 P2/P5（搬迁/游牧） | P1.9 | 已定 |
+| Q28 | `research.h::grant_eureka` 是「+50% 成本进度」百分比口径，P2.7 `species_eureka` 是绝对 culture 点数口径，两者语义冲突 | P2.8 统一：击杀尤里卡走绝对点数（`apply_eureka`），`grant_eureka` 仅保留给建造/发现类事件；二选一前不要同时调用 | P2.8 | P2.8 开工前 |
+| Q29 | `BossPart` 独立时间轴缺 BattleSim 执行入口（`use_skill` 只接受武器技能栏），且体型 3/4/7 多格占位无 API | P2.6 先用「部位到期时占用妖王本回合行动」执行部位技能；多格占位/独立 AP 留 P2.8 扩展 `battle_sim` | P2.6/P2.8 | P2.6 开工前 |
+| Q30 | `Tribe`/`Settlement` 无 Item 库存（只有 6 类 ResourceKind 库存），锻造/掉落物品无处存放 | P2.8 前加 `sim` 层物品账本（`WorldSim::m_items` + 快照字段）或给 Settlement 增 Item 库存（改冻结头，需登记） | P2.8 | P2.8 开工前 |
+| Q31 | `BattleSim::state_hash()` 未覆盖 P2.5 新增单位字段与 `BossPartSetup` | P2.8 确定性快照时补哈希（改 `battle_sim.cpp`，只增不改） | P2.8 | P2.8 |
+| Q32 | `GroundElement` 无「岩浆/灵气」，`world::Biome` 无「沼泽/焦土」，P2.4 用 `Terrain::Lava/Swamp` 代理 | 若后续要真元素格，需扩展 `battle_types.h` 枚举（加值不改语义）并同步 `battlefield` 映射 | P2.8/P3 | 不阻塞 |

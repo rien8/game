@@ -121,6 +121,17 @@ struct BattleUnit {
 	uint16_t stance_max{100};
 	std::array<uint8_t, static_cast<std::size_t>(core::data::Skill::Count)> cooldowns{};
 	bool alive{true};
+
+	// --- P2.5 增补（只增不改：只允许在结构体尾部追加带默认值的字段）---
+	// 异兽 AI 行为参数由 P2.6 的战场装配从 data::SpeciesDef / 武器表写入；
+	// 默认值 = 人族普通单位（低智、攻击性中等、不飞、非部位驱动）。
+	uint8_t intelligence{1};  // 0..3：0-1 低智（只受嘲讽/距离影响）；>=2 高智（伤害/弱点/残血）
+	uint8_t aggression{50};   // 0..100 攻击性（与 SpeciesDef::aggression 同义，P2.6 行为原语消费）
+	uint16_t taunt{};         // 额外嘲讽权重（千分比），叠加 battle_roles::role_taunt_bonus
+	uint16_t threat{};        // 仇恨/威胁累积（千分比；P2.6 贡献度与 AI 复用，本阶段只做数据位）
+	uint8_t part_owner{0xFF}; // 0xFF = 独立单位；否则为所属 BossPart 下标（部位驱动的躯体槽）
+	bool flying{};            // 飞行：移动忽略地形消耗（Rock/blocks 仍不可过）；断翼后置 false
+	bool flight_disabled{};   // 断翼禁飞标记：disables_flight 部位被破坏时置位（区分「本不会飞」）
 };
 
 // CTB 时间轴条目：next_act 越小越先行动。
