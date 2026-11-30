@@ -1,0 +1,410 @@
+extends Control
+## P4.1 世界壳：读取 RunConfig 建 DahuangWorld，只做统计/推演/事件回显的最小 HUD。
+## P4.2 会把中部替换成 MultiMesh 大地图渲染；这里保留顶部条 / 事件 / 底部推演按钮。
+
+const Assets := preload("res://scripts/asset_manifest.gd")
+const RunCfg := preload("res://scripts/run_config.gd")
+
+const GOLD := Color("#D4B475")
+const PAPER := Color("#F0EBE1")
+const SMOKE := Color("#9BA0A6")
+const CINNABAR := Color("#C84B31")
+
+const DOMAIN_NAMES: Array = ["沃野平原", "苍莽山林", "天堑大泽", "先天灵脉", "荒原瘴渊"]
+const DOMAIN_ANCIENT: Array = ["有莘之野", "青丘 / 苍梧", "云梦 / 雷泽", "昆仑之墟", "黑山 / 归墟边缘"]
+const SCALE_NAMES: Array = ["火种流亡者", "小型氏族", "中型部族", "迁徙大部"]
+const DIFFICULTY_NAMES: Array = ["安居", "标准", "洪荒"]
+
+## core/include/sim/events.h → 中文播报名（未知 kind 显示数值编号）。
+const EVENT_NAMES := {
+	1: "聚灵预警",
+	2: "聚灵爆发",
+	3: "聚灵消散",
+	4: "天罚降临",
+	5: "天雷落下",
+	6: "天罚结算",
+	10: "兽袭",
+	11: "异兽伏诛",
+	12: "围猎结算",
+	13: "战斗结算",
+	20: "聚落初立",
+	21: "领土扩张",
+	22: "建筑落成",
+	23: "地块改良",
+	24: "科技习得",
+	25: "灵感乍现",
+	30: "新生",
+	31: "死亡",
+	32: "饥荒",
+	33: "受伤",
+	40: "先遣队组建",
+	41: "先遣队抵达",
+	42: "先遣队定居",
+	43: "先遣队覆没",
+	44: "指令被拒",
+	45: "指令受理",
+}
+
+const AUTO_STEP_INTERVAL := 0.5
+const MAX_LOG_LINES := 5
+
+var _world = null
+var _paused := false
+var _playing := false
+var _auto_accum := 0.0
+var _log_lines: PackedStringArray = PackedStringArray()
+var _run_summary := ""
+
+@onready var _background: ColorRect = $Background
+@onready var _topbar: PanelContainer = $Margin/Layout/TopBar
+@onready var _date_label: Label = $Margin/Layout/TopBar/TopHBox/DateLabel
+@onready var _pop_label: Label = $Margin/Layout/TopBar/TopHBox/PopLabel
+@onready var _res_label: Label = $Margin/Layout/TopBar/TopHBox/ResourceLabel
+@onready var _fate_label: Label = $Margin/Layout/TopBar/TopHBox/FateLabel
+@onready var _hash_label: Label = $Margin/Layout/TopBar/TopHBox/HashLabel
+@onready var _map_info: Label = $Margin/Layout/Body/StatsPanel/StatsVBox/MapInfoLabel
+@onready var _run_info: Label = $Margin/Layout/Body/StatsPanel/StatsVBox/RunInfoLabel
+@onready var _event_panel: PanelContainer = $Margin/Layout/Body/EventPanel
+@onready var _event_log: Label = $Margin/Layout/Body/EventPanel/EventVBox/EventLogLabel
+@onready var _event_divider: TextureRect = $Margin/Layout/Body/EventPanel/EventVBox/EventDivider
+@onready var _step30_btn: Button = $Margin/Layout/Footer/Step30Button
+@onready var _step1_btn: Button = $Margin/Layout/Footer/Step1Button
+@onready var _pause_btn: Button = $Margin/Layout/Footer/PauseButton
+@onready var _back_btn: Button = $Margin/Layout/Footer/BackButton
+@onready var _status: Label = $Margin/Layout/Footer/StatusLabel
+@onready var _error_dialog: AcceptDialog = $ErrorDialog
+
+var _sb_panel: StyleBox = null
+var _sb_topbar: StyleBox = null
+var _sb_btn_normal: StyleBox = null
+var _sb_btn_active: StyleBox = null
+var _sb_btn_disabled: StyleBox = null
+var _sb_focus: StyleBox = null
+var _missing_probe: Texture2D = null
+
+
+func _ready() -> void:
+	_install_theme()
+	_cache_styles()
+	_apply_styles()
+	_wire_buttons()
+
+	if not ClassDB.class_exists("DahuangWorld"):
+		_fail("DahuangWorld 未注册：GDExtension 未加载或版本不匹配。")
+		return
+
+	_world = DahuangWorld.new()
+	if _world == null:
+		_fail("DahuangWorld 实例化失败。")
+		return
+
+	var domain := RunCfg.domain
+	var ok: bool = _world.create(RunCfg.seed_value, domain, RunCfg.scale, RunCfg.difficulty)
+	if not ok:
+		_fail("世界生成失败：%s" % _world.last_error())
+		return
+
+	_run_summary = _make_run_summary()
+	_playing = true
+	_paused = false
+	_pause_btn.text = "暂停"
+	_step1_btn.grab_focus()
+	_refresh_all()
+	_set_status("自动推演：每 %.1f 秒 1 天，可随时暂停。" % AUTO_STEP_INTERVAL, SMOKE)
+
+
+func _process(delta: float) -> void:
+	if not _playing or _paused or _world == null:
+		return
+	_auto_accum += delta
+	if _auto_accum < AUTO_STEP_INTERVAL:
+		return
+	_auto_accum = 0.0
+	_advance(1)
+
+
+func _install_theme() -> void:
+	var system_font := SystemFont.new()
+	system_font.font_names = PackedStringArray([
+		"Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "SimHei", "SimSun", "sans-serif",
+	])
+	system_font.allow_system_fallback = true
+	var theme := Theme.new()
+	theme.default_font = system_font
+	theme.default_font_size = 15
+	self.theme = theme
+
+
+func _cache_styles() -> void:
+	_sb_panel = _make_texture_style("panel_bg", Vector4(210, 210, 210, 210), Vector2(26, 20))
+	_sb_topbar = _make_texture_style("bar_top_hud", Vector4(40, 8, 40, 8), Vector2(22, 10))
+	_sb_btn_normal = _make_texture_style("btn_ink_normal", Vector4(30, 14, 30, 14), Vector2(16, 6))
+	_sb_btn_active = _make_texture_style("btn_ink_active", Vector4(30, 14, 30, 14), Vector2(16, 6))
+	_sb_btn_disabled = _make_disabled_style(_sb_btn_normal)
+	_sb_focus = _make_focus_style()
+
+
+func _make_texture_style(
+	id: String, texture_margins: Vector4, content_pad: Vector2
+) -> StyleBox:
+	var fallback := _make_flat_style(Color(0.10, 0.115, 0.125, 0.94), content_pad)
+	var texture := _texture_or_null(id)
+	if texture == null:
+		return fallback
+	var style := StyleBoxTexture.new()
+	style.texture = texture
+	style.texture_margin_left = texture_margins.x
+	style.texture_margin_top = texture_margins.y
+	style.texture_margin_right = texture_margins.z
+	style.texture_margin_bottom = texture_margins.w
+	style.content_margin_left = content_pad.x
+	style.content_margin_top = content_pad.y
+	style.content_margin_right = content_pad.x
+	style.content_margin_bottom = content_pad.y
+	return style
+
+
+func _texture_or_null(id: String) -> Texture2D:
+	if Assets.is_placeholder(id):
+		return null
+	if _missing_probe == null:
+		_missing_probe = Assets.load_texture("__missing_asset_probe__")
+	var texture: Texture2D = Assets.load_texture(id)
+	if texture == null or texture == _missing_probe:
+		return null
+	return texture
+
+
+func _make_flat_style(fill: Color, content_pad: Vector2) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = fill
+	style.border_color = GOLD
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(4)
+	style.content_margin_left = content_pad.x
+	style.content_margin_top = content_pad.y
+	style.content_margin_right = content_pad.x
+	style.content_margin_bottom = content_pad.y
+	return style
+
+
+func _make_disabled_style(base: StyleBox) -> StyleBox:
+	var style := base.duplicate() as StyleBox
+	if style is StyleBoxTexture:
+		(style as StyleBoxTexture).modulate_color = Color(0.55, 0.55, 0.55, 0.55)
+	elif style is StyleBoxFlat:
+		(style as StyleBoxFlat).bg_color = Color(0.10, 0.11, 0.12, 0.55)
+	return style
+
+
+func _make_focus_style() -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.0, 0.0, 0.0, 0.0)
+	style.border_color = GOLD
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(4)
+	return style
+
+
+func _apply_button_skin(button: Button, primary: bool = false) -> void:
+	button.add_theme_stylebox_override("normal", _sb_btn_active if primary else _sb_btn_normal)
+	button.add_theme_stylebox_override("hover", _sb_btn_active)
+	button.add_theme_stylebox_override("pressed", _sb_btn_active)
+	button.add_theme_stylebox_override("hover_pressed", _sb_btn_active)
+	button.add_theme_stylebox_override("focus", _sb_focus)
+	button.add_theme_stylebox_override("disabled", _sb_btn_disabled)
+	button.add_theme_color_override("font_color", PAPER)
+	button.add_theme_color_override("font_hover_color", Color(1.0, 1.0, 1.0, 0.98))
+	button.add_theme_color_override("font_pressed_color", Color(1.0, 1.0, 1.0, 0.98))
+	button.add_theme_color_override("font_hover_pressed_color", Color(1.0, 1.0, 1.0, 0.98))
+	button.add_theme_color_override("font_focus_color", PAPER)
+	button.add_theme_color_override("font_disabled_color", SMOKE)
+	button.add_theme_font_size_override("font_size", 15)
+	button.add_theme_constant_override("outline_size", 3)
+	button.add_theme_color_override("font_outline_color", Color(0.035, 0.04, 0.045, 0.92))
+
+
+func _apply_styles() -> void:
+	_background.color = Color(0.045, 0.055, 0.065, 1.0)
+	_topbar.add_theme_stylebox_override("panel", _sb_topbar)
+	_event_panel.add_theme_stylebox_override("panel", _sb_panel)
+	$Margin/Layout/Body/StatsPanel.add_theme_stylebox_override("panel", _sb_panel)
+
+	for label in [_date_label, _pop_label, _res_label, _fate_label]:
+		label.add_theme_font_size_override("font_size", 16)
+		label.add_theme_color_override("font_color", PAPER)
+	_date_label.add_theme_color_override("font_color", GOLD)
+	_hash_label.add_theme_font_size_override("font_size", 11)
+	_hash_label.add_theme_color_override("font_color", SMOKE)
+	_map_info.add_theme_font_size_override("font_size", 17)
+	_map_info.add_theme_color_override("font_color", PAPER)
+	_run_info.add_theme_font_size_override("font_size", 13)
+	_run_info.add_theme_color_override("font_color", SMOKE)
+	_run_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_event_log.add_theme_font_size_override("font_size", 13)
+	_event_log.add_theme_color_override("font_color", PAPER)
+	_event_log.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_status.add_theme_font_size_override("font_size", 12)
+	_status.add_theme_color_override("font_color", SMOKE)
+
+	var divider := _texture_or_null("deco_gold_divider")
+	if divider == null:
+		_event_divider.hide()
+	else:
+		_event_divider.texture = divider
+		_event_divider.custom_minimum_size = Vector2(0, 16)
+		_event_divider.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_event_divider.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+
+
+func _wire_buttons() -> void:
+	for button in [_step30_btn, _step1_btn, _pause_btn, _back_btn]:
+		_apply_button_skin(button as Button)
+	_step30_btn.text = "推进 30 天"
+	_step1_btn.text = "推进 1 天"
+	_pause_btn.text = "暂停"
+	_back_btn.text = "返回菜单"
+	_step30_btn.pressed.connect(_on_step_30)
+	_step1_btn.pressed.connect(_on_step_1)
+	_pause_btn.pressed.connect(_on_pause)
+	_back_btn.pressed.connect(_on_back)
+	_error_dialog.confirmed.connect(_on_back)
+
+
+func _make_run_summary() -> String:
+	var stats: Dictionary = _world.stats()
+	var actual_domain := int(stats.get("domain", 0))
+	var domain_name := String(DOMAIN_NAMES[clampi(actual_domain, 0, DOMAIN_NAMES.size() - 1)])
+	var domain_ancient := String(DOMAIN_ANCIENT[clampi(actual_domain, 0, DOMAIN_ANCIENT.size() - 1)])
+	var selected_domain := "随机域" if RunCfg.domain < 0 else String(
+		DOMAIN_NAMES[clampi(RunCfg.domain, 0, DOMAIN_NAMES.size() - 1)]
+	)
+	var scale_name := String(SCALE_NAMES[clampi(RunCfg.scale, 0, SCALE_NAMES.size() - 1)])
+	var difficulty_name := String(
+		DIFFICULTY_NAMES[clampi(RunCfg.difficulty, 0, DIFFICULTY_NAMES.size() - 1)]
+	)
+	return "开局：%s → %s《%s》 · %s · 人口滑杆 %d · %s · 种子 %d · 气运剩余 %d / 消费项 %d" % [
+		selected_domain, domain_name, domain_ancient, scale_name, RunCfg.population,
+		difficulty_name, RunCfg.seed_value, RunCfg.fate_remaining, RunCfg.fate_option_indices.size(),
+	]
+
+
+func _advance(days: int) -> void:
+	if _world == null or days <= 0:
+		return
+	var advanced: int = _world.step(days)
+	_append_events()
+	if advanced <= 0:
+		var error_text := String(_world.last_error())
+		if not error_text.is_empty():
+			_push_log("推进失败：%s" % error_text)
+	_refresh_all()
+
+
+func _append_events() -> void:
+	var events: Array = _world.events()
+	for raw in events:
+		if raw is Dictionary:
+			_push_log(_format_event(raw as Dictionary))
+
+
+func _format_event(event: Dictionary) -> String:
+	var kind := int(event.get("kind", 0))
+	var tick := int(event.get("tick", 0))
+	var value := int(event.get("value", 0))
+	var aux := int(event.get("aux", 0))
+	var name := String(EVENT_NAMES.get(kind, ""))
+	var detail := ""
+	if value != 0 or aux != 0:
+		detail = "（值 %d / 附 %d）" % [value, aux]
+	if name.is_empty():
+		return "第 %d 天 · 事件 #%d%s" % [tick + 1, kind, detail]
+	return "第 %d 天 · %s%s" % [tick + 1, name, detail]
+
+
+func _push_log(line: String) -> void:
+	_log_lines.append(line)
+	while _log_lines.size() > MAX_LOG_LINES:
+		_log_lines.remove_at(0)
+
+
+func _render_event_log() -> void:
+	if _log_lines.is_empty():
+		_event_log.text = "尚无天机纪事。\n推进时间后，此处显示最近 5 条事件。"
+		return
+	var lines := PackedStringArray()
+	for index in range(_log_lines.size() - 1, -1, -1):
+		lines.append(_log_lines[index])
+	_event_log.text = "\n".join(lines)
+
+
+func _refresh_all() -> void:
+	if _world == null:
+		return
+	_refresh_topbar()
+	_refresh_stats()
+	_render_event_log()
+
+
+func _refresh_topbar() -> void:
+	var stats: Dictionary = _world.stats()
+	var tick := int(stats.get("tick", 0))
+	_date_label.text = "第 %d 天" % (tick + 1)
+	_pop_label.text = "人口 %d" % int(stats.get("player_population", 0))
+	_res_label.text = "粮 %d · 木 %d · 石 %d（全图）" % [
+		int(stats.get("grain", 0)), int(stats.get("wood", 0)), int(stats.get("stone", 0)),
+	]
+	_fate_label.text = "气运 %d" % int(stats.get("fate_points", 0))
+	_hash_label.text = "hash %d" % int(stats.get("state_hash", 0))
+
+
+func _refresh_stats() -> void:
+	var stats: Dictionary = _world.stats()
+	var snapshot: Dictionary = _world.snapshot()
+	var width := int(snapshot.get("width", 0))
+	var height := int(snapshot.get("height", 0))
+	var settlement_count := int(snapshot.get("settlement_count", 0))
+	var beast_count := int(snapshot.get("beast_count", 0))
+	_map_info.text = "地图 %d×%d · 聚落 %d（玩家 %d）· 异兽 %d · 人族 %d · 部落 %d\n科技 %d · 聚灵 %d · 天罚 %d · 先遣队 %d · 玩家人口 %d" % [
+		width, height, settlement_count, int(stats.get("player_settlements", 0)), beast_count,
+		int(stats.get("humans", 0)), int(stats.get("tribes", 0)), int(stats.get("tech_count", 0)),
+		int(stats.get("surges", 0)), int(stats.get("tribulations", 0)),
+		int(stats.get("vanguards", 0)), int(stats.get("player_population", 0)),
+	]
+	_run_info.text = "%s\n人口：滑杆 %d / 世界实际 %d（桥接 create() 暂按档位上界生成）" % [
+		_run_summary, RunCfg.population, int(stats.get("player_population", 0)),
+	]
+
+
+func _on_step_30() -> void:
+	_advance(30)
+
+
+func _on_step_1() -> void:
+	_advance(1)
+
+
+func _on_pause() -> void:
+	if not _playing:
+		return
+	_paused = not _paused
+	_pause_btn.text = "继续" if _paused else "暂停"
+	_set_status("已暂停自动推演。" if _paused else "继续自动推演（每 %.1f 秒 1 天）。" % AUTO_STEP_INTERVAL, SMOKE)
+
+
+func _on_back() -> void:
+	get_tree().change_scene_to_file("res://scenes/menu.tscn")
+
+
+func _set_status(text: String, color: Color) -> void:
+	_status.text = text
+	_status.add_theme_color_override("font_color", color)
+
+
+func _fail(message: String) -> void:
+	_playing = false
+	for button in [_step30_btn, _step1_btn, _pause_btn]:
+		(button as Button).disabled = true
+	_set_status(message, CINNABAR)
+	_error_dialog.dialog_text = message
+	_error_dialog.popup_centered()

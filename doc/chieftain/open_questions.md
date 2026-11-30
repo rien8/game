@@ -39,3 +39,5 @@
 | Q32 | `GroundElement` 无「岩浆/灵气」，`world::Biome` 无「沼泽/焦土」，P2.4 用 `Terrain::Lava/Swamp` 代理 | 若后续要真元素格，需扩展 `battle_types.h` 枚举（加值不改语义）并同步 `battlefield` 映射 | P2.8/P3 | 不阻塞 |
 | Q33 | 战棋核的 hero-scale 数值直接用于兽袭会打崩洪荒人口：不加限制时 A2 洪荒 settle 仅 36.7%（<60% FAIL） | P2.8 折中：兽袭走战棋过程，但**永久死亡人数按抽象结算的伤亡预算截断**（`HuntBridgeOptions::permadeath_cap`），超出部分视为「抢回的重伤员」；围猎/副本路径仍全量回写。P3.2/P4.5 若做手动指挥，需要在 UI 层说明该口径 | P2.8 | 已定，需备案 |
 | Q34 | `core/src/bind/` 是唯一允许 Godot 头 + try/catch 的边界层（AGENT.md R2 例外） | `scripts/check-style.ps1` 已把该目录从「无异常」扫描中豁免，其余规则仍生效；核心库 `_HAS_EXCEPTIONS=0` 不变 | P3.1 | 已定 |
+| Q36 | `DahuangWorld.create()` 不接受 population 与 fate_spends：菜单滑块/气运消费项只写进 RunConfig，不影响世界（核心 StartConfig 已有字段） | P3.3 给 bind 层加**新增可选参数重载**（`create(seed, domain, scale, difficulty, population=-1, fate_spends：PackedInt32Array)`）；核心不改 | P3.3 | P3.3 开工时 |
+| Q37 | `events()` 只返回最后一 tick（WorldSim 每 tick 清日志），30 天推进的事件日志只剩第 30 天 | UI 已按「最近 5 条」呈现；若要完整历史需 sim 侧加环形日志（改冻结头，P4.6 前评估） | P4.3 | 不阻塞 |

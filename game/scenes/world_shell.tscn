@@ -1,0 +1,192 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/world_shell.gd" id="1_shell"]
+
+[node name="WorldShell" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_shell")
+
+[node name="Background" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0.045, 0.055, 0.065, 1)
+
+[node name="Margin" type="MarginContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/margin_left = 44
+theme_override_constants/margin_top = 24
+theme_override_constants/margin_right = 44
+theme_override_constants/margin_bottom = 24
+
+[node name="Layout" type="VBoxContainer" parent="Margin"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="TopBar" type="PanelContainer" parent="Margin/Layout"]
+custom_minimum_size = Vector2(0, 56)
+layout_mode = 2
+
+[node name="TopHBox" type="HBoxContainer" parent="Margin/Layout/TopBar"]
+layout_mode = 2
+theme_override_constants/separation = 18
+
+[node name="DateLabel" type="Label" parent="Margin/Layout/TopBar/TopHBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.831373, 0.705882, 0.458824, 1)
+theme_override_font_sizes/font_size = 16
+text = "第 1 天"
+
+[node name="PopLabel" type="Label" parent="Margin/Layout/TopBar/TopHBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.941176, 0.921569, 0.882353, 1)
+theme_override_font_sizes/font_size = 16
+text = "人口 0"
+
+[node name="ResourceLabel" type="Label" parent="Margin/Layout/TopBar/TopHBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.941176, 0.921569, 0.882353, 1)
+theme_override_font_sizes/font_size = 16
+text = "粮 0 · 木 0 · 石 0"
+
+[node name="FateLabel" type="Label" parent="Margin/Layout/TopBar/TopHBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.941176, 0.921569, 0.882353, 1)
+theme_override_font_sizes/font_size = 16
+text = "气运 0"
+
+[node name="TopSpacer" type="Control" parent="Margin/Layout/TopBar/TopHBox"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+
+[node name="HashLabel" type="Label" parent="Margin/Layout/TopBar/TopHBox"]
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_colors/font_color = Color(0.607843, 0.627451, 0.65098, 1)
+theme_override_font_sizes/font_size = 11
+text = "hash 0"
+
+[node name="Body" type="HBoxContainer" parent="Margin/Layout"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 16
+
+[node name="StatsPanel" type="PanelContainer" parent="Margin/Layout/Body"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="StatsVBox" type="VBoxContainer" parent="Margin/Layout/Body/StatsPanel"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="MapInfoLabel" type="Label" parent="Margin/Layout/Body/StatsPanel/StatsVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.941176, 0.921569, 0.882353, 1)
+theme_override_font_sizes/font_size = 17
+text = "地图 0×0 · 聚落 0（玩家 0）· 异兽 0"
+autowrap_mode = 2
+
+[node name="RunInfoLabel" type="Label" parent="Margin/Layout/Body/StatsPanel/StatsVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.607843, 0.627451, 0.65098, 1)
+theme_override_font_sizes/font_size = 13
+text = "开局：等待世界生成。"
+autowrap_mode = 2
+
+[node name="MapHintLabel" type="Label" parent="Margin/Layout/Body/StatsPanel/StatsVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.607843, 0.627451, 0.65098, 0.7)
+theme_override_font_sizes/font_size = 13
+text = "「大地图」MultiMesh 渲染将在 P4.2 接入；本壳用于验证开局参数、推演与事件链路。"
+autowrap_mode = 2
+
+[node name="StatsSpacer" type="Control" parent="Margin/Layout/Body/StatsPanel/StatsVBox"]
+layout_mode = 2
+size_flags_vertical = 3
+mouse_filter = 2
+
+[node name="EventPanel" type="PanelContainer" parent="Margin/Layout/Body"]
+custom_minimum_size = Vector2(520, 0)
+layout_mode = 2
+
+[node name="EventVBox" type="VBoxContainer" parent="Margin/Layout/Body/EventPanel"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="EventTitle" type="Label" parent="Margin/Layout/Body/EventPanel/EventVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.831373, 0.705882, 0.458824, 1)
+theme_override_font_sizes/font_size = 16
+text = "天机纪事（最近 5 条）"
+
+[node name="EventDivider" type="TextureRect" parent="Margin/Layout/Body/EventPanel/EventVBox"]
+custom_minimum_size = Vector2(0, 16)
+layout_mode = 2
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 5
+
+[node name="EventLogLabel" type="Label" parent="Margin/Layout/Body/EventPanel/EventVBox"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_colors/font_color = Color(0.941176, 0.921569, 0.882353, 1)
+theme_override_font_sizes/font_size = 13
+text = "尚无天机纪事。"
+autowrap_mode = 2
+
+[node name="Footer" type="HBoxContainer" parent="Margin/Layout"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Step30Button" type="Button" parent="Margin/Layout/Footer"]
+custom_minimum_size = Vector2(150, 48)
+layout_mode = 2
+text = "推进 30 天"
+
+[node name="Step1Button" type="Button" parent="Margin/Layout/Footer"]
+custom_minimum_size = Vector2(140, 48)
+layout_mode = 2
+text = "推进 1 天"
+
+[node name="PauseButton" type="Button" parent="Margin/Layout/Footer"]
+custom_minimum_size = Vector2(120, 48)
+layout_mode = 2
+text = "暂停"
+
+[node name="FooterSpacer" type="Control" parent="Margin/Layout/Footer"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+
+[node name="StatusLabel" type="Label" parent="Margin/Layout/Footer"]
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_colors/font_color = Color(0.607843, 0.627451, 0.65098, 1)
+theme_override_font_sizes/font_size = 12
+text = "自动推演：每 0.5 秒 1 天"
+
+[node name="BackButton" type="Button" parent="Margin/Layout/Footer"]
+custom_minimum_size = Vector2(150, 48)
+layout_mode = 2
+text = "返回菜单"
+
+[node name="ErrorDialog" type="AcceptDialog" parent="."]
+title = "大荒天道"
+size = Vector2i(560, 200)
+dialog_text = "世界生成失败。"
+dialog_autowrap = true

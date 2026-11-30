@@ -1,0 +1,274 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/menu_controller.gd" id="1_menu"]
+
+[node name="Menu" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_menu")
+
+[node name="Background" type="TextureRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 6
+
+[node name="Shade" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0.035, 0.045, 0.05, 0.62)
+
+[node name="Margin" type="MarginContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/margin_left = 44
+theme_override_constants/margin_top = 26
+theme_override_constants/margin_right = 44
+theme_override_constants/margin_bottom = 26
+
+[node name="Layout" type="VBoxContainer" parent="Margin"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="Header" type="HBoxContainer" parent="Margin/Layout"]
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="TitleBlock" type="VBoxContainer" parent="Margin/Layout/Header"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 2
+
+[node name="Title" type="Label" parent="Margin/Layout/Header/TitleBlock"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.941176, 0.921569, 0.882353, 1)
+theme_override_font_sizes/font_size = 54
+text = "大荒天道"
+
+[node name="Subtitle" type="Label" parent="Margin/Layout/Header/TitleBlock"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.607843, 0.627451, 0.65098, 1)
+theme_override_font_sizes/font_size = 18
+text = "天道无情，人道有争"
+
+[node name="Seal" type="TextureRect" parent="Margin/Layout/Header"]
+custom_minimum_size = Vector2(110, 110)
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 5
+
+[node name="TitleDivider" type="TextureRect" parent="Margin/Layout"]
+custom_minimum_size = Vector2(0, 22)
+layout_mode = 2
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Body" type="PanelContainer" parent="Margin/Layout"]
+layout_mode = 2
+size_flags_vertical = 3
+clip_contents = true
+
+[node name="BodyColumns" type="HBoxContainer" parent="Margin/Layout/Body"]
+layout_mode = 2
+theme_override_constants/separation = 34
+
+[node name="LeftColumn" type="VBoxContainer" parent="Margin/Layout/Body/BodyColumns"]
+custom_minimum_size = Vector2(430, 0)
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="DomainHeader" type="Label" parent="Margin/Layout/Body/BodyColumns/LeftColumn"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.831373, 0.705882, 0.458824, 1)
+theme_override_font_sizes/font_size = 17
+text = "一、择出生域"
+
+[node name="DomainList" type="VBoxContainer" parent="Margin/Layout/Body/BodyColumns/LeftColumn"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="RandomDomainButton" type="Button" parent="Margin/Layout/Body/BodyColumns/LeftColumn"]
+custom_minimum_size = Vector2(0, 34)
+layout_mode = 2
+text = "随机出生域（+25 气运）"
+
+[node name="DomainNote" type="Label" parent="Margin/Layout/Body/BodyColumns/LeftColumn"]
+custom_minimum_size = Vector2(0, 36)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.607843, 0.627451, 0.65098, 1)
+theme_override_font_sizes/font_size = 13
+text = "听天由命：由天道抽选出生域，额外 +25 天命气运点。"
+autowrap_mode = 2
+
+[node name="LeftSpacer" type="Control" parent="Margin/Layout/Body/BodyColumns/LeftColumn"]
+layout_mode = 2
+size_flags_vertical = 3
+mouse_filter = 2
+
+[node name="LeftFootNote" type="Label" parent="Margin/Layout/Body/BodyColumns/LeftColumn"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.607843, 0.627451, 0.65098, 0.75)
+theme_override_font_sizes/font_size = 12
+text = "五域均带「出生点保底校验」，前 10 天出生点半径内不刷掠食兽潮。"
+autowrap_mode = 2
+
+[node name="RightColumn" type="VBoxContainer" parent="Margin/Layout/Body/BodyColumns"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 6
+
+[node name="ScaleHeader" type="Label" parent="Margin/Layout/Body/BodyColumns/RightColumn"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.831373, 0.705882, 0.458824, 1)
+theme_override_font_sizes/font_size = 17
+text = "二、立族规模"
+
+[node name="ScaleRow" type="HBoxContainer" parent="Margin/Layout/Body/BodyColumns/RightColumn"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="ScaleNote" type="Label" parent="Margin/Layout/Body/BodyColumns/RightColumn"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.607843, 0.627451, 0.65098, 1)
+theme_override_font_sizes/font_size = 13
+text = "图腾柱 + 茅草屋 + 粮窖，自带 15 天口粮；节奏最平滑的标准开局。"
+autowrap_mode = 2
+
+[node name="PopHeader" type="HBoxContainer" parent="Margin/Layout/Body/BodyColumns/RightColumn"]
+layout_mode = 2
+
+[node name="PopTitle" type="Label" parent="Margin/Layout/Body/BodyColumns/RightColumn/PopHeader"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.831373, 0.705882, 0.458824, 1)
+theme_override_font_sizes/font_size = 17
+text = "三、初始人口（12~15 人）"
+
+[node name="PopValue" type="Label" parent="Margin/Layout/Body/BodyColumns/RightColumn/PopHeader"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.941176, 0.921569, 0.882353, 1)
+theme_override_font_sizes/font_size = 16
+text = "15 人"
+
+[node name="PopSlider" type="HSlider" parent="Margin/Layout/Body/BodyColumns/RightColumn"]
+custom_minimum_size = Vector2(0, 24)
+layout_mode = 2
+min_value = 3.0
+max_value = 5.0
+step = 1.0
+value = 5.0
+
+[node name="DiffHeader" type="Label" parent="Margin/Layout/Body/BodyColumns/RightColumn"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.831373, 0.705882, 0.458824, 1)
+theme_override_font_sizes/font_size = 17
+text = "四、天道难度"
+
+[node name="DiffRow" type="HBoxContainer" parent="Margin/Layout/Body/BodyColumns/RightColumn"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="DiffNote" type="Label" parent="Margin/Layout/Body/BodyColumns/RightColumn"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.607843, 0.627451, 0.65098, 1)
+theme_override_font_sizes/font_size = 13
+text = "基准难度；战棋与渡劫均不永久死亡，自然死亡 / 饥荒 / 兽袭照常。"
+autowrap_mode = 2
+
+[node name="FateHeader" type="HBoxContainer" parent="Margin/Layout/Body/BodyColumns/RightColumn"]
+layout_mode = 2
+
+[node name="FateTitle" type="Label" parent="Margin/Layout/Body/BodyColumns/RightColumn/FateHeader"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.831373, 0.705882, 0.458824, 1)
+theme_override_font_sizes/font_size = 17
+text = "五、天命气运"
+
+[node name="FateValue" type="Label" parent="Margin/Layout/Body/BodyColumns/RightColumn/FateHeader"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.305882, 0.658824, 0.560784, 1)
+theme_override_font_sizes/font_size = 16
+text = "剩余 60 点"
+
+[node name="FateRows" type="VBoxContainer" parent="Margin/Layout/Body/BodyColumns/RightColumn"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="FateHint" type="Label" parent="Margin/Layout/Body/BodyColumns/RightColumn"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.607843, 0.627451, 0.65098, 1)
+theme_override_font_sizes/font_size = 12
+text = "气运账本：基础 100，规模 −40 = 剩余 60 点"
+autowrap_mode = 2
+
+[node name="SeedRow" type="HBoxContainer" parent="Margin/Layout/Body/BodyColumns/RightColumn"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="SeedTitle" type="Label" parent="Margin/Layout/Body/BodyColumns/RightColumn/SeedRow"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.831373, 0.705882, 0.458824, 1)
+theme_override_font_sizes/font_size = 15
+text = "六、天机种子"
+
+[node name="SeedEdit" type="LineEdit" parent="Margin/Layout/Body/BodyColumns/RightColumn/SeedRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+placeholder_text = "留空则开局随机"
+alignment = 1
+
+[node name="SeedRandomButton" type="Button" parent="Margin/Layout/Body/BodyColumns/RightColumn/SeedRow"]
+custom_minimum_size = Vector2(96, 0)
+layout_mode = 2
+text = "换一签"
+
+[node name="Footer" type="HBoxContainer" parent="Margin/Layout"]
+layout_mode = 2
+theme_override_constants/separation = 14
+
+[node name="StartButton" type="Button" parent="Margin/Layout/Footer"]
+custom_minimum_size = Vector2(200, 54)
+layout_mode = 2
+text = "开  局"
+
+[node name="ExitButton" type="Button" parent="Margin/Layout/Footer"]
+custom_minimum_size = Vector2(130, 54)
+layout_mode = 2
+text = "退  出"
+
+[node name="StatusLabel" type="Label" parent="Margin/Layout/Footer"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+theme_override_colors/font_color = Color(0.607843, 0.627451, 0.65098, 1)
+theme_override_font_sizes/font_size = 13
+text = "择域 · 立族 · 定命，然后开局。气运 100 点，超支不可开局。"
+text_overrun_behavior = 3
+
+[node name="ErrorDialog" type="AcceptDialog" parent="."]
+title = "大荒天道"
+size = Vector2i(560, 200)
+dialog_text = "开局失败。"
+dialog_autowrap = true

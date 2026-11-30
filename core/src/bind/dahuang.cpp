@@ -26,7 +26,8 @@ void initialize_dahuang_module(godot::ModuleInitializationLevel p_level) {
 	}
 	// 世界桥：editor + runtime 都可用（register_class，而非 register_runtime_class）。
 	godot::ClassDB::register_class<DahuangWorld>();
-	// P3.2：BattleBridge 在此追加注册（见 core/src/bind/battle_bridge.h）。
+	// 战斗桥（P3.2）：同样 editor + runtime 可用；类名固定 DahuangBattle。
+	godot::ClassDB::register_class<DahuangBattle>();
 }
 
 void uninitialize_dahuang_module(godot::ModuleInitializationLevel p_level) {
