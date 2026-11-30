@@ -133,10 +133,11 @@ if build_cli:
 	Default(sim_cli)
 
 # ---------------------------------------------------------------------------
-# 4. GDExtension shared library (Phase 3+, disabled by default)
+# 4. GDExtension shared library (P3.1+): 核心模块 shared 对象 + bind 层单独 glob
 # ---------------------------------------------------------------------------
 if build_gdext:
-	if not os.path.isdir("core/src/bind"):
+	bind_dir = "core/src/bind"
+	if not os.path.isdir(bind_dir):
 		print("[SConstruct] bind module absent -> GDExtension target skipped (expected until P3.1)")
 	else:
 		prebuilt_lib = os.path.join(
@@ -144,16 +145,60 @@ if build_gdext:
 		)
 		if os.path.isfile(prebuilt_lib):
 			ARGUMENTS["build_library"] = "no"
+		# godot-cpp 的 SConscript 不认识本仓库的 gdext 开关，会打印一条
+		# "Unknown SCons variables"（SCons 参数告警，不是编译告警）；调用前临时摘除、
+		# 调用后恢复，保证 gdext 构建日志里 0 warning。
+		gdext_argument = ARGUMENTS.pop("gdext", None)
 		godot_env = SConscript("godot-cpp/SConstruct")
+		if gdext_argument is not None:
+			ARGUMENTS["gdext"] = gdext_argument
 		ext_env = godot_env.Clone()
 		configure_cpp23(ext_env, is_release)
+
+		# godot-cpp 头整体当外部头：/external:I + /external:W0 隔离其 /W4 警告，
+		# 保证 GDExtension 目标也是 0 warning（不使用全局关警告）。
+		# 注：SCons 的 MSVC 工具链不展开 CPPEXTPATH，这里直接把 /external:I 写进
+		# CXXFLAGS（工作区路径不含空格；含空格时需改用两参数形式）。
+		ext_env.AppendUnique(CXXFLAGS=[
+			"/external:I" + Dir("godot-cpp/gdextension").abspath,
+			"/external:I" + Dir("godot-cpp/include").abspath,
+			"/external:I" + Dir("godot-cpp/gen/include").abspath,
+		])
+		# configure_cpp23 的 native 调试档 (/Od /Z7) 与 godot-cpp 的 /O2 + /WX 链接冲突
+		# （D9025 覆盖警告 / PDB 缺失），gdext 沿用 godot-cpp 自己的优化档。
+		ext_env["CCFLAGS"] = [
+			f for f in ext_env.get("CCFLAGS", []) if f not in ("/Od", "/Z7")
+		]
 		ext_env.AppendUnique(CPPPATH=[Dir("core/include")])
+
+		# 核心模块：shared 对象（不含任何 Godot 头，保持 _HAS_EXCEPTIONS=0）。
 		core_ext_objs = module_objects(ext_env, "ext_" + target, shared=True)
-		bind_objs = module_objects(ext_env, target, shared=True)
+
+		# bind 层：唯一允许 include godot 头的目录，单独 glob core/src/bind/*.cpp。
+		# 本层按 AGENT.md R2 的边界例外开启 C++ 异常（/EHsc、去掉 _HAS_EXCEPTIONS=0），
+		# 用于把任何异常挡在 GDExtension ABI 内。bind 不能进 CORE_MODULES，
+		# 否则 Godot 头会污染纯核 native 构建。
+		bind_env = ext_env.Clone()
+		bind_defines = []
+		for define in bind_env.get("CPPDEFINES", []):
+			name = define[0] if isinstance(define, (tuple, list)) else str(define).split("=")[0]
+			if name != "_HAS_EXCEPTIONS":
+				bind_defines.append(define)
+		bind_env.Replace(CPPDEFINES=bind_defines)
+		bind_env.AppendUnique(CXXFLAGS=["/EHsc"])
+		bind_sources = sorted(bind_env.Glob(f"{bind_dir}/*.cpp"))
+		bind_objs = [
+			bind_env.SharedObject(
+				target=f"#/build/obj/bind_{target}/{os.path.splitext(os.path.basename(str(src)))[0]}",
+				source=src,
+			)
+			for src in bind_sources
+		]
+
 		dll_name = f"game/bin/libdahuang.windows.{target}.x86_64.dll"
 		gdext_lib = ext_env.SharedLibrary(
 			target=File(dll_name),
-			source=[bind_objs, core_ext_objs],
+			source=[*bind_objs, *core_ext_objs],
 		)
 		ext_env.NoCache(gdext_lib)
 		Default(gdext_lib)

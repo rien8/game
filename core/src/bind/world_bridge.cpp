@@ -1,0 +1,776 @@
+#include "world_bridge.h"
+
+#include <array>
+#include <bit>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <limits>
+#include <span>
+#include <string_view>
+#include <vector>
+
+#include <godot_cpp/core/class_db.hpp>
+#include <godot_cpp/core/defs.hpp>
+#include <godot_cpp/variant/packed_float32_array.hpp>
+#include <godot_cpp/variant/packed_int32_array.hpp>
+#include <godot_cpp/variant/variant.hpp>
+
+#include "bind_common.h"
+
+#include "data/defs_common.h"
+#include "data/tech_defs.h"
+#include "data/building_defs.h"
+#include "heaven/heaven_types.h"
+#include "sim/commands.h"
+#include "tribe/settlement.h"
+#include "tribe/tribe_types.h"
+#include "tribe/vanguard.h"
+
+namespace dahuang {
+namespace {
+
+using core::sim::CmdError;
+using core::sim::Command;
+
+// --- 小工具 -----------------------------------------------------------------
+
+[[nodiscard]] uint32_t popcount64(uint64_t p_value) noexcept {
+	uint32_t count = 0;
+	for (uint64_t bits = p_value; bits != 0; bits &= bits - 1) {
+		++count;
+	}
+	return count;
+}
+
+// 预分配 Packed*Array；resize 失败（引擎侧 OOM）返回 false，由调用方降级。
+template <typename PackedArray>
+[[nodiscard]] bool prepare_packed(PackedArray &r_array, std::size_t p_count) {
+	const int64_t result = r_array.resize(static_cast<int64_t>(p_count));
+	return result == 0 && static_cast<std::size_t>(r_array.size()) == p_count;
+}
+
+[[nodiscard]] godot::PackedInt32Array pack_int32(const std::vector<int32_t> &p_values) {
+	godot::PackedInt32Array packed;
+	if (p_values.empty() || !prepare_packed(packed, p_values.size())) {
+		return packed;
+	}
+	int32_t *data = packed.ptrw();
+	for (std::size_t index = 0; index < p_values.size(); ++index) {
+		data[index] = p_values[index];
+	}
+	return packed;
+}
+
+[[nodiscard]] bool to_int32(int64_t p_value, int32_t &r_value) noexcept {
+	if (p_value < -0x80000000ll || p_value > 0x7FFFFFFFll) {
+		return false;
+	}
+	r_value = static_cast<int32_t>(p_value);
+	return true;
+}
+
+// target_x / target_y → TilePos（大地图方格坐标，越界由核心返回 InvalidTarget）。
+[[nodiscard]] bool read_tile_pos(const godot::Dictionary &p_params, core::TilePos &r_pos) {
+	int64_t x = 0;
+	int64_t y = 0;
+	if (!bind::read_int(p_params, "target_x", x) || !bind::read_int(p_params, "target_y", y)) {
+		return false;
+	}
+	int32_t tile_x = 0;
+	int32_t tile_y = 0;
+	if (!to_int32(x, tile_x) || !to_int32(y, tile_y)) {
+		return false;
+	}
+	r_pos = core::TilePos{.x = tile_x, .y = tile_y};
+	return true;
+}
+
+// human_ids + 可选 member_count（默认取数组长度）→ 1..5 人成员表。
+[[nodiscard]] bool read_party_members(
+	const godot::Dictionary &p_params,
+	std::array<core::HumanId, core::tribe::VANGUARD_MEMBER_SLOTS> &r_members,
+	uint8_t &r_count
+) {
+	std::vector<int32_t> ids;
+	if (!bind::read_int_array(p_params, "human_ids", ids)) {
+		return false;
+	}
+	if (ids.empty() || ids.size() > core::tribe::VANGUARD_MEMBER_SLOTS) {
+		return false;
+	}
+	int64_t count = 0;
+	if (!bind::read_int_or(p_params, "member_count", static_cast<int64_t>(ids.size()), count)) {
+		return false;
+	}
+	constexpr int64_t CAPACITY = static_cast<int64_t>(core::tribe::VANGUARD_MEMBER_SLOTS);
+	if (count <= 0 || count > CAPACITY || static_cast<std::size_t>(count) > ids.size()) {
+		return false;
+	}
+	for (int64_t index = 0; index < count; ++index) {
+		const int32_t raw = ids[static_cast<std::size_t>(index)];
+		if (raw <= 0) {
+			return false;
+		}
+		r_members[static_cast<std::size_t>(index)] =
+			core::HumanId::from(static_cast<uint32_t>(raw));
+	}
+	r_count = static_cast<uint8_t>(count);
+	return true;
+}
+
+// beast_ids 取第一条作为围猎目标（P3.1 契约：单目标）。
+[[nodiscard]] bool read_beast_target(const godot::Dictionary &p_params, core::BeastId &r_beast) {
+	std::vector<int32_t> ids;
+	if (!bind::read_int_array(p_params, "beast_ids", ids)) {
+		return false;
+	}
+	if (ids.empty() || ids.front() <= 0) {
+		return false;
+	}
+	r_beast = core::BeastId::from(static_cast<uint32_t>(ids.front()));
+	return true;
+}
+
+// 天罚没有独立的 phase 枚举，桥接层用三态表达（P4 画劫云用）：
+//   0 = 劫云预警（elapsed < warn_ticks，尚未落雷）
+//   1 = 落雷中（预警结束，仍有雷数未结算）
+//   2 = 已结算（resolved；succeeded 见 events() 的 TribulationResolved）
+[[nodiscard]] int32_t tribulation_phase(const core::heaven::Tribulation &p_tribulation) noexcept {
+	if (p_tribulation.resolved) {
+		return 2;
+	}
+	return p_tribulation.elapsed >= p_tribulation.warn_ticks ? 1 : 0;
+}
+
+} // namespace
+
+// ---------------------------------------------------------------------------
+// 建世界 / 推进
+// ---------------------------------------------------------------------------
+
+bool DahuangWorld::create(
+	int64_t p_seed,
+	int64_t p_domain,
+	int64_t p_scale,
+	int64_t p_difficulty
+) {
+	clear_error();
+	return guarded(false, [&]() -> bool {
+		m_world.reset();
+		m_events.clear();
+
+		if (p_domain < -1 || p_domain >= static_cast<int64_t>(core::data::Domain::Count)) {
+			set_error(bind::to_godot_string("create: domain must be -1 (random) or 0..4"));
+			return false;
+		}
+		if (p_scale < 0 || p_scale >= static_cast<int64_t>(core::data::Scale::Count)) {
+			set_error(bind::to_godot_string("create: scale must be 0..3"));
+			return false;
+		}
+		if (p_difficulty < 0 || p_difficulty >= static_cast<int64_t>(core::data::Difficulty::Count)) {
+			set_error(bind::to_godot_string("create: difficulty must be 0..2"));
+			return false;
+		}
+
+		core::sim::StartConfig config{};
+		config.seed = static_cast<uint64_t>(p_seed);
+		config.scale = static_cast<core::data::Scale>(p_scale);
+		config.difficulty = static_cast<core::data::Difficulty>(p_difficulty);
+		if (p_domain < 0) {
+			config.random_domain = true;
+			config.domain = core::data::Domain::FertilePlains;
+		} else {
+			config.domain = static_cast<core::data::Domain>(p_domain);
+		}
+		// 开局人口取档位上界（与 sim_cli/leader_bot 口径一致），保证 seed 固定的
+		// headless 冒烟一定能看到 humans > 0。
+		config.population = core::data::scale_def(config.scale).pop_max;
+
+		std::expected<core::sim::WorldSim, core::Error> created = core::sim::WorldSim::create(config);
+		if (!created) {
+			set_error(bind::error_text("create", created.error()));
+			return false;
+		}
+		m_world = std::make_unique<core::sim::WorldSim>(std::move(*created));
+		return true;
+	});
+}
+
+int64_t DahuangWorld::step(int64_t p_days) {
+	clear_error();
+	return guarded<int64_t>(0, [&]() -> int64_t {
+		if (!m_world) {
+			set_error(bind::to_godot_string("step: world not created"));
+			return 0;
+		}
+		if (p_days <= 0) {
+			return 0;
+		}
+		const int64_t max_days = static_cast<int64_t>(std::numeric_limits<uint32_t>::max());
+		const int64_t days = p_days < max_days ? p_days : max_days;
+		m_world->step(static_cast<uint32_t>(days));
+		// WorldSim 的事件日志每 tick 开头清空：step 之后这里只剩最后一个 tick 的事件，
+		// 必须在下次推进前深拷贝出来（zero-copy 原则下也不持有其内部 span）。
+		const std::span<const core::sim::Event> events = m_world->events().events();
+		m_events.assign(events.begin(), events.end());
+		return days;
+	});
+}
+
+// ---------------------------------------------------------------------------
+// 只读访问
+// ---------------------------------------------------------------------------
+
+int64_t DahuangWorld::tick() const {
+	clear_error();
+	return guarded<int64_t>(0, [&]() -> int64_t {
+		return m_world ? static_cast<int64_t>(m_world->tick()) : 0;
+	});
+}
+
+int64_t DahuangWorld::state_hash() const {
+	clear_error();
+	return guarded<int64_t>(0, [&]() -> int64_t {
+		return m_world ? static_cast<int64_t>(m_world->state_hash()) : 0;
+	});
+}
+
+godot::Dictionary DahuangWorld::stats() const {
+	clear_error();
+	return guarded(godot::Dictionary{}, [&]() -> godot::Dictionary {
+		godot::Dictionary result{};
+		if (!m_world) {
+			set_error(bind::to_godot_string("stats: world not created"));
+			return result;
+		}
+		const core::sim::WorldSim &world = *m_world;
+		const core::sim::SimStats sim_stats = world.stats();
+
+		// 玩家部落与聚落聚合（SimStats 只给全图存量，HUD 需要玩家口径）。
+		core::TribeId player_id{};
+		int64_t fate_points = 0;
+		for (const core::tribe::Tribe &tribe : world.tribes()) {
+			if (tribe.is_player) {
+				player_id = tribe.id;
+				fate_points = static_cast<int64_t>(tribe.fate_points);
+				break;
+			}
+		}
+		int64_t player_settlements = 0;
+		int64_t player_population = 0;
+		int64_t stone = 0;
+		int64_t ore = 0;
+		for (const core::tribe::Settlement &settlement : world.settlements()) {
+			stone += static_cast<int64_t>(settlement.stock.get(core::data::ResourceKind::Stone));
+			ore += static_cast<int64_t>(settlement.stock.get(core::data::ResourceKind::Ore));
+			if (settlement.owner == player_id) {
+				++player_settlements;
+				player_population += static_cast<int64_t>(settlement.population);
+			}
+		}
+
+		result["tick"] = static_cast<int64_t>(sim_stats.tick);
+		result["humans"] = static_cast<int64_t>(sim_stats.humans);
+		result["beasts"] = static_cast<int64_t>(sim_stats.beasts);
+		result["settlements"] = static_cast<int64_t>(sim_stats.settlements);
+		result["player_settlements"] = player_settlements;
+		result["tribes"] = static_cast<int64_t>(sim_stats.tribes);
+		result["tech_count"] = static_cast<int64_t>(popcount64(sim_stats.tech_mask_player));
+		result["grain"] = sim_stats.grain_total;
+		result["wood"] = sim_stats.wood_total;
+		result["stone"] = stone;
+		result["ore"] = ore;
+		result["surges"] = static_cast<int64_t>(sim_stats.surges);
+		result["tribulations"] = static_cast<int64_t>(sim_stats.tribulations);
+		result["vanguards"] = static_cast<int64_t>(sim_stats.vanguards);
+		result["player_population"] = player_population;
+		result["fate_points"] = fate_points;
+		// domain 用实际抽中的出生域（random_domain 时 != create 入参）。
+		result["domain"] = static_cast<int64_t>(world.player_domain());
+		result["difficulty"] = static_cast<int64_t>(world.start_config().difficulty);
+		result["state_hash"] = static_cast<int64_t>(world.state_hash());
+		return result;
+	});
+}
+
+godot::Dictionary DahuangWorld::snapshot() const {
+	clear_error();
+	return guarded(godot::Dictionary{}, [&]() -> godot::Dictionary {
+		godot::Dictionary result{};
+		if (!m_world) {
+			set_error(bind::to_godot_string("snapshot: world not created"));
+			return result;
+		}
+		const core::sim::WorldSim &world = *m_world;
+		const core::world::WorldMap &map = world.map();
+		result["width"] = static_cast<int64_t>(map.width());
+		result["height"] = static_cast<int64_t>(map.height());
+
+		// --- 地图（行主序，一次遍历直接写 packed 缓冲） ---
+		const std::span<const core::world::MapTile> tiles = map.tiles();
+		const std::size_t tile_count = tiles.size();
+		godot::PackedInt32Array terrain;
+		godot::PackedInt32Array flags;
+		godot::PackedFloat32Array qi;
+		godot::PackedFloat32Array blight;
+		if (!prepare_packed(terrain, tile_count) || !prepare_packed(flags, tile_count) ||
+			!prepare_packed(qi, tile_count) || !prepare_packed(blight, tile_count)) {
+			set_error(bind::to_godot_string("snapshot: failed to allocate map arrays"));
+			return result;
+		}
+		int32_t *terrain_data = terrain.ptrw();
+		int32_t *flag_data = flags.ptrw();
+		float *qi_data = qi.ptrw();
+		float *blight_data = blight.ptrw();
+		for (std::size_t index = 0; index < tile_count; ++index) {
+			const core::world::MapTile &tile = tiles[index];
+			terrain_data[index] = static_cast<int32_t>(tile.biome);
+			flag_data[index] = static_cast<int32_t>(tile.surface_flags);
+			qi_data[index] = tile.qi;
+			blight_data[index] = tile.blight;
+		}
+		result["terrain"] = terrain;
+		result["flags"] = flags;
+		result["qi"] = qi;
+		result["blight"] = blight;
+
+		// --- 个体（含死者；alive 字段区分，P4 渲染自行过滤） ---
+		const std::span<const core::agent::Human> humans = world.humans();
+		std::vector<int32_t> human_values;
+		human_values.reserve(humans.size() * 5u);
+		for (const core::agent::Human &human : humans) {
+			human_values.push_back(static_cast<int32_t>(human.id.raw()));
+			human_values.push_back(human.pos.x);
+			human_values.push_back(human.pos.y);
+			human_values.push_back(static_cast<int32_t>(human.settlement.raw()));
+			human_values.push_back(human.alive ? 1 : 0);
+		}
+		result["humans"] = pack_int32(human_values);
+		result["human_count"] = static_cast<int64_t>(humans.size());
+
+		const std::span<const core::agent::Beast> beasts = world.beasts();
+		std::vector<int32_t> beast_values;
+		beast_values.reserve(beasts.size() * 7u);
+		for (const core::agent::Beast &beast : beasts) {
+			beast_values.push_back(static_cast<int32_t>(beast.id.raw()));
+			beast_values.push_back(beast.pos.x);
+			beast_values.push_back(beast.pos.y);
+			beast_values.push_back(static_cast<int32_t>(beast.species));
+			beast_values.push_back(static_cast<int32_t>(beast.hp));
+			beast_values.push_back(static_cast<int32_t>(beast.hp_max));
+			beast_values.push_back(beast.alive ? 1 : 0);
+		}
+		result["beasts"] = pack_int32(beast_values);
+		result["beast_count"] = static_cast<int64_t>(beasts.size());
+
+		// --- 聚落 ---
+		const std::span<const core::tribe::Settlement> settlements = world.settlements();
+		std::vector<int32_t> settlement_values;
+		settlement_values.reserve(settlements.size() * 7u);
+		for (const core::tribe::Settlement &settlement : settlements) {
+			settlement_values.push_back(static_cast<int32_t>(settlement.id.raw()));
+			settlement_values.push_back(static_cast<int32_t>(settlement.owner.raw()));
+			settlement_values.push_back(settlement.center.x);
+			settlement_values.push_back(settlement.center.y);
+			settlement_values.push_back(static_cast<int32_t>(settlement.territory_radius));
+			settlement_values.push_back(static_cast<int32_t>(settlement.population));
+			settlement_values.push_back(settlement.is_capital ? 1 : 0);
+		}
+		result["settlements"] = pack_int32(settlement_values);
+		result["settlement_count"] = static_cast<int64_t>(settlements.size());
+
+		// --- 部落：tech_mask 拆 lo/hi；prestige 截断成整数（核心是 float，
+		//     P3.1 契约数组是 int32，HUD 用整数威望已够，小数部分留给未来版本）。 ---
+		const std::span<const core::tribe::Tribe> tribes = world.tribes();
+		std::vector<int32_t> tribe_values;
+		tribe_values.reserve(tribes.size() * 7u);
+		for (const core::tribe::Tribe &tribe : tribes) {
+			tribe_values.push_back(static_cast<int32_t>(tribe.id.raw()));
+			tribe_values.push_back(static_cast<int32_t>(tribe.focus));
+			tribe_values.push_back(std::bit_cast<int32_t>(static_cast<uint32_t>(tribe.tech_mask)));
+			tribe_values.push_back(std::bit_cast<int32_t>(static_cast<uint32_t>(tribe.tech_mask >> 32)));
+			tribe_values.push_back(static_cast<int32_t>(tribe.prestige));
+			tribe_values.push_back(static_cast<int32_t>(tribe.fate_points));
+			tribe_values.push_back(tribe.is_player ? 1 : 0);
+		}
+		result["tribes"] = pack_int32(tribe_values);
+		result["tribe_count"] = static_cast<int64_t>(tribes.size());
+
+		// --- 天道：聚灵点 / 天罚 ---
+		const core::heaven::HeavenState &heaven = world.heaven();
+		std::vector<int32_t> surge_values;
+		surge_values.reserve(heaven.surges.size() * 5u);
+		for (const core::heaven::QiSurge &surge : heaven.surges) {
+			surge_values.push_back(static_cast<int32_t>(surge.id.raw()));
+			surge_values.push_back(surge.center.x);
+			surge_values.push_back(surge.center.y);
+			surge_values.push_back(static_cast<int32_t>(surge.radius));
+			surge_values.push_back(static_cast<int32_t>(surge.phase));
+		}
+		result["surges"] = pack_int32(surge_values);
+		result["surge_count"] = static_cast<int64_t>(heaven.surges.size());
+
+		std::vector<int32_t> tribulation_values;
+		tribulation_values.reserve(heaven.tribulations.size() * 6u);
+		for (const core::heaven::Tribulation &tribulation : heaven.tribulations) {
+			tribulation_values.push_back(static_cast<int32_t>(tribulation.id.raw()));
+			tribulation_values.push_back(static_cast<int32_t>(tribulation.target.kind));
+			tribulation_values.push_back(static_cast<int32_t>(tribulation.target.index));
+			tribulation_values.push_back(tribulation_phase(tribulation));
+			tribulation_values.push_back(static_cast<int32_t>(tribulation.elapsed));
+			tribulation_values.push_back(static_cast<int32_t>(tribulation.bolts_left));
+		}
+		result["tribulations"] = pack_int32(tribulation_values);
+		result["tribulation_count"] = static_cast<int64_t>(heaven.tribulations.size());
+
+		// --- 先遣队 ---
+		const std::span<const core::tribe::Vanguard> vanguards = world.vanguards();
+		std::vector<int32_t> vanguard_values;
+		vanguard_values.reserve(vanguards.size() * 8u);
+		for (const core::tribe::Vanguard &vanguard : vanguards) {
+			vanguard_values.push_back(static_cast<int32_t>(vanguard.id.raw()));
+			vanguard_values.push_back(vanguard.pos.x);
+			vanguard_values.push_back(vanguard.pos.y);
+			vanguard_values.push_back(static_cast<int32_t>(vanguard.member_count));
+			vanguard_values.push_back(static_cast<int32_t>(vanguard.supplies_days));
+			vanguard_values.push_back(vanguard.arrived ? 1 : 0);
+			vanguard_values.push_back(vanguard.settled ? 1 : 0);
+			vanguard_values.push_back(vanguard.alive ? 1 : 0);
+		}
+		result["vanguards"] = pack_int32(vanguard_values);
+		result["vanguard_count"] = static_cast<int64_t>(vanguards.size());
+		return result;
+	});
+}
+
+godot::Array DahuangWorld::events() const {
+	clear_error();
+	return guarded(godot::Array{}, [&]() -> godot::Array {
+		godot::Array result;
+		const int64_t count = static_cast<int64_t>(m_events.size());
+		if (count == 0) {
+			return result;
+		}
+		if (result.resize(count) != 0) {
+			set_error(bind::to_godot_string("events: failed to allocate array"));
+			return godot::Array{};
+		}
+		for (int64_t index = 0; index < count; ++index) {
+			const core::sim::Event &event = m_events[static_cast<std::size_t>(index)];
+			godot::Dictionary item{};
+			item["kind"] = static_cast<int64_t>(event.kind);
+			item["tick"] = event.tick;
+			item["primary_kind"] = static_cast<int64_t>(event.primary.kind);
+			item["primary_index"] = static_cast<int64_t>(event.primary.index);
+			item["pos_x"] = static_cast<int64_t>(event.pos.x);
+			item["pos_y"] = static_cast<int64_t>(event.pos.y);
+			item["tribe"] = static_cast<int64_t>(event.tribe.raw());
+			item["settlement"] = static_cast<int64_t>(event.settlement.raw());
+			item["value"] = static_cast<int64_t>(event.value);
+			item["aux"] = static_cast<int64_t>(event.aux);
+			result[index] = item;
+		}
+		return result;
+	});
+}
+
+godot::String DahuangWorld::last_error() const {
+	return m_last_error;
+}
+
+// ---------------------------------------------------------------------------
+// 指令转发：kind == core::sim::Command variant 下标（0..12）
+// ---------------------------------------------------------------------------
+
+int64_t DahuangWorld::submit_command(int64_t p_kind, godot::Dictionary p_params) {
+	clear_error();
+	return guarded<int64_t>(-static_cast<int64_t>(CmdError::InvalidArgument), [&]() -> int64_t {
+		const auto reject = [this](CmdError p_error, std::string_view p_detail) -> int64_t {
+			set_error(bind::error_text(p_detail, p_error));
+			return -static_cast<int64_t>(p_error);
+		};
+		if (!m_world) {
+			return reject(CmdError::InvalidArgument, "submit_command: world not created");
+		}
+
+		constexpr int64_t BUILDING_COUNT = static_cast<int64_t>(core::data::Building::Count);
+		constexpr int64_t TECH_COUNT = static_cast<int64_t>(core::data::Tech::Count);
+		constexpr int64_t FOCUS_COUNT = static_cast<int64_t>(core::data::DevFocus::Count);
+		constexpr int64_t RESOURCE_COUNT = static_cast<int64_t>(core::data::ResourceKind::Count);
+		constexpr int64_t GOVERNOR_MODE_COUNT =
+			static_cast<int64_t>(core::tribe::GovernorMode::Count);
+		constexpr int64_t GOVERNOR_ORDER_COUNT =
+			static_cast<int64_t>(core::tribe::GovernorOrder::Count);
+		constexpr int64_t RESPONSE_COUNT =
+			static_cast<int64_t>(core::heaven::TribulationResponse::Count);
+
+		Command command{};
+		switch (p_kind) {
+			case 0: { // SetLaborPolicy
+				core::sim::SetLaborPolicyCmd cmd{};
+				uint32_t settlement = 0;
+				std::vector<int32_t> weights;
+				if (!bind::read_id(p_params, "settlement", settlement) ||
+					!bind::read_int_array(p_params, "weights", weights) ||
+					weights.size() != core::tribe::LABOR_CHANNEL_COUNT) {
+					return reject(
+						CmdError::InvalidArgument,
+						"SetLaborPolicy: need settlement + weights[5]"
+					);
+				}
+				cmd.settlement = core::SettlementId::from(settlement);
+				for (std::size_t index = 0; index < core::tribe::LABOR_CHANNEL_COUNT; ++index) {
+					if (weights[index] < 0 || weights[index] > 0xFFFF) {
+						return reject(CmdError::InvalidArgument, "SetLaborPolicy: weight out of range");
+					}
+					cmd.weights[index] = static_cast<uint16_t>(weights[index]);
+				}
+				command = cmd;
+				break;
+			}
+			case 1: { // QueueBuild
+				core::sim::QueueBuildCmd cmd{};
+				uint32_t settlement = 0;
+				int64_t building = 0;
+				if (!bind::read_id(p_params, "settlement", settlement) ||
+					!bind::read_enum(p_params, "building", BUILDING_COUNT, building)) {
+					return reject(CmdError::InvalidArgument, "QueueBuild: need settlement + building");
+				}
+				cmd.settlement = core::SettlementId::from(settlement);
+				cmd.building = static_cast<core::data::Building>(building);
+				command = cmd;
+				break;
+			}
+			case 2: { // CancelBuild
+				core::sim::CancelBuildCmd cmd{};
+				uint32_t settlement = 0;
+				int64_t index = 0;
+				if (!bind::read_id(p_params, "settlement", settlement) ||
+					!bind::read_int(p_params, "index", index) || index < 0 || index > 0xFFFFFFFFll) {
+					return reject(CmdError::InvalidArgument, "CancelBuild: need settlement + index");
+				}
+				cmd.settlement = core::SettlementId::from(settlement);
+				cmd.index = static_cast<uint32_t>(index);
+				command = cmd;
+				break;
+			}
+			case 3: { // Improve
+				core::sim::ImproveCmd cmd{};
+				uint32_t settlement = 0;
+				int64_t building = 0;
+				if (!bind::read_id(p_params, "settlement", settlement) ||
+					!bind::read_enum(p_params, "building", BUILDING_COUNT, building) ||
+					!read_tile_pos(p_params, cmd.pos)) {
+					return reject(
+						CmdError::InvalidArgument,
+						"Improve: need settlement + building + target_x/target_y"
+					);
+				}
+				cmd.settlement = core::SettlementId::from(settlement);
+				cmd.kind = static_cast<core::data::Building>(building);
+				command = cmd;
+				break;
+			}
+			case 4: { // SetResearch
+				core::sim::SetResearchCmd cmd{};
+				int64_t tech = 0;
+				if (!bind::read_enum(p_params, "tech", TECH_COUNT, tech)) {
+					return reject(CmdError::InvalidArgument, "SetResearch: need tech");
+				}
+				cmd.tech = static_cast<core::data::Tech>(tech);
+				command = cmd;
+				break;
+			}
+			case 5: { // SetFocus
+				core::sim::SetFocusCmd cmd{};
+				int64_t focus = 0;
+				if (!bind::read_enum(p_params, "focus", FOCUS_COUNT, focus)) {
+					return reject(CmdError::InvalidArgument, "SetFocus: need focus");
+				}
+				cmd.focus = static_cast<core::data::DevFocus>(focus);
+				command = cmd;
+				break;
+			}
+			case 6: { // SetGovernor
+				core::sim::SetGovernorCmd cmd{};
+				uint32_t settlement = 0;
+				int64_t mode = 0;
+				int64_t order = 0;
+				if (!bind::read_id(p_params, "settlement", settlement) ||
+					!bind::read_enum(p_params, "mode", GOVERNOR_MODE_COUNT, mode) ||
+					!bind::read_enum(p_params, "order", GOVERNOR_ORDER_COUNT, order)) {
+					return reject(
+						CmdError::InvalidArgument,
+						"SetGovernor: need settlement + mode + order"
+					);
+				}
+				cmd.settlement = core::SettlementId::from(settlement);
+				cmd.mode = static_cast<uint8_t>(mode);
+				cmd.order = static_cast<uint8_t>(order);
+				command = cmd;
+				break;
+			}
+			case 7: { // FormVanguard
+				core::sim::FormVanguardCmd cmd{};
+				uint32_t origin = 0;
+				std::array<core::HumanId, core::tribe::VANGUARD_MEMBER_SLOTS> members{};
+				uint8_t member_count = 0;
+				if (!bind::read_id(p_params, "origin", origin) ||
+					!read_party_members(p_params, members, member_count) ||
+					!read_tile_pos(p_params, cmd.target)) {
+					return reject(
+						CmdError::InvalidArgument,
+						"FormVanguard: need origin + human_ids + target_x/target_y"
+					);
+				}
+				cmd.origin = core::SettlementId::from(origin);
+				cmd.members = members;
+				cmd.member_count = member_count;
+				command = cmd;
+				break;
+			}
+			case 8: { // MoveVanguard
+				core::sim::MoveVanguardCmd cmd{};
+				uint32_t vanguard = 0;
+				if (!bind::read_id(p_params, "vanguard", vanguard) ||
+					!read_tile_pos(p_params, cmd.target)) {
+					return reject(
+						CmdError::InvalidArgument,
+						"MoveVanguard: need vanguard + target_x/target_y"
+					);
+				}
+				cmd.vanguard = core::VanguardId::from(vanguard);
+				command = cmd;
+				break;
+			}
+			case 9: { // SettleVanguard
+				core::sim::SettleVanguardCmd cmd{};
+				uint32_t vanguard = 0;
+				if (!bind::read_id(p_params, "vanguard", vanguard)) {
+					return reject(CmdError::InvalidArgument, "SettleVanguard: need vanguard");
+				}
+				cmd.vanguard = core::VanguardId::from(vanguard);
+				command = cmd;
+				break;
+			}
+			case 10: { // PrepareTribulation
+				core::sim::PrepareTribulationCmd cmd{};
+				uint32_t tribulation = 0;
+				int64_t response = 0;
+				if (!bind::read_id(p_params, "tribulation_id", tribulation) ||
+					!bind::read_enum(p_params, "response", RESPONSE_COUNT, response)) {
+					return reject(
+						CmdError::InvalidArgument,
+						"PrepareTribulation: need tribulation_id + response"
+					);
+				}
+				cmd.tribulation = core::TribulationId::from(tribulation);
+				cmd.response = static_cast<uint8_t>(response);
+				command = cmd;
+				break;
+			}
+			case 11: { // StartHunt
+				core::sim::StartHuntCmd cmd{};
+				uint32_t origin = 0;
+				std::array<core::HumanId, core::tribe::VANGUARD_MEMBER_SLOTS> members{};
+				uint8_t member_count = 0;
+				int64_t auto_resolve = 1;
+				if (!bind::read_id(p_params, "origin", origin) ||
+					!read_beast_target(p_params, cmd.target) ||
+					!read_party_members(p_params, members, member_count) ||
+					!bind::read_int_or(p_params, "auto_resolve", 1, auto_resolve)) {
+					return reject(
+						CmdError::InvalidArgument,
+						"StartHunt: need origin + beast_ids + human_ids"
+					);
+				}
+				cmd.origin = core::SettlementId::from(origin);
+				cmd.members = members;
+				cmd.member_count = member_count;
+				// P3.1 只做转发；当前 WorldSim 仍走抽象结算，auto_resolve=false 由
+				// P2.8/P3.2 的战棋回写链路消费（见交付报告的契约缺口）。
+				cmd.auto_resolve = auto_resolve != 0;
+				command = cmd;
+				break;
+			}
+			case 12: { // TransferResource
+				core::sim::TransferResourceCmd cmd{};
+				uint32_t from = 0;
+				uint32_t to = 0;
+				int64_t resource = 0;
+				int64_t amount = 0;
+				if (!bind::read_id(p_params, "from", from) && !bind::read_id(p_params, "settlement", from)) {
+					return reject(CmdError::InvalidArgument, "TransferResource: need from settlement");
+				}
+				if (!bind::read_id(p_params, "to", to) && !bind::read_id(p_params, "target_settlement", to)) {
+					return reject(CmdError::InvalidArgument, "TransferResource: need to settlement");
+				}
+				if (!bind::read_enum(p_params, "resource", RESOURCE_COUNT, resource) ||
+					!bind::read_int(p_params, "amount", amount) || amount < 0 ||
+					amount > 0xFFFFFFFFll) {
+					return reject(
+						CmdError::InvalidArgument,
+						"TransferResource: need resource + amount >= 0"
+					);
+				}
+				cmd.from = core::SettlementId::from(from);
+				cmd.to = core::SettlementId::from(to);
+				cmd.kind = static_cast<core::data::ResourceKind>(resource);
+				cmd.amount = static_cast<uint32_t>(amount);
+				command = cmd;
+				break;
+			}
+			default:
+				return reject(CmdError::Unsupported, "submit_command: unknown kind (0..12)");
+		}
+
+		const std::expected<core::sim::CommandAck, CmdError> ack = m_world->submit(command);
+		if (!ack) {
+			set_error(bind::error_text("submit_command", ack.error()));
+			return -static_cast<int64_t>(ack.error());
+		}
+		return 0;
+	});
+}
+
+// ---------------------------------------------------------------------------
+// 版本 / 自检
+// ---------------------------------------------------------------------------
+
+godot::String DahuangWorld::core_version() {
+	godot::String version = godot::String::utf8("dahuang-bridge/");
+	version += bind::to_godot_string(bind::BRIDGE_VERSION);
+	version += godot::String::utf8(" core/data_v");
+	version += godot::String::num_int64(static_cast<int64_t>(core::data::DATA_VERSION));
+	return version;
+}
+
+// ---------------------------------------------------------------------------
+// Godot 侧注册
+// ---------------------------------------------------------------------------
+
+void DahuangWorld::_bind_methods() {
+	godot::ClassDB::bind_method(
+		godot::D_METHOD("create", "seed", "domain", "scale", "difficulty"),
+		&DahuangWorld::create
+	);
+	godot::ClassDB::bind_method(godot::D_METHOD("step", "days"), &DahuangWorld::step);
+	godot::ClassDB::bind_method(godot::D_METHOD("tick"), &DahuangWorld::tick);
+	godot::ClassDB::bind_method(godot::D_METHOD("state_hash"), &DahuangWorld::state_hash);
+	godot::ClassDB::bind_method(godot::D_METHOD("stats"), &DahuangWorld::stats);
+	godot::ClassDB::bind_method(godot::D_METHOD("snapshot"), &DahuangWorld::snapshot);
+	godot::ClassDB::bind_method(godot::D_METHOD("events"), &DahuangWorld::events);
+	godot::ClassDB::bind_method(godot::D_METHOD("last_error"), &DahuangWorld::last_error);
+	godot::ClassDB::bind_method(
+		godot::D_METHOD("submit_command", "kind", "params"),
+		&DahuangWorld::submit_command
+	);
+	godot::ClassDB::bind_static_method(
+		"DahuangWorld",
+		godot::D_METHOD("core_version"),
+		&DahuangWorld::core_version
+	);
+}
+
+} // namespace dahuang
