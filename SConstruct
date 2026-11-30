@@ -33,6 +33,9 @@ variant_suffix = "" if is_release else "_dbg"
 # ---------------------------------------------------------------------------
 CORE_MODULES = [
 	"world",  # P0.4: migrated from the legacy map module (golden hashes pinned)
+	"agent",  # P1.3: individuals + utility AI + beast ecology
+	"tribe",  # P1.4: settlements, labor policy, research
+	"tactics", # P2.1-P2.3: hex battle core
 ]
 
 

@@ -18,3 +18,9 @@
 | Q11 | 火种流亡者的「可移动篝火推车」可打包迁徙，而 `BuildingDef` 无 mobility 字段，故未进建筑表 | `StarterKit.mobile_firepit = true` 单独标记；若 P1.4 需要真实移动建筑，再加 `is_mobile` 字段 | P1.4 | P1.4 开工前 |
 | Q12 | `tech_defs.h` 的 `has_prereq(mask, tech)` 语义为「解锁掩码是否已满足 tech 的全部前置」，另有 `is_unlocked(mask, tech)` 表示「是否已点亮」 | P1.4 消费时按需选：研究队列用 `is_unlocked`，可研究性判定用 `has_prereq`；不得混用 | P1.4 | P1.4 出口前 |
 | Q13 | 灾厄 21–24 的 `habitat_mask = 0x1F`（五域皆战场），但它们**不在任何域的 fauna 生成表**里，只能由量劫事件刷出 | 生态层生成器必须显式跳过 `BeastTier::Calamity`；`data_check` 已断言"非灾厄物种必在某域出现" | P1.3 | P1.3 出口前 |
+| Q14 | **经济平衡硬伤**：按 P1.4 初值，采集 0.6 粮/人日 < 消耗 1 粮/人日，小型氏族开约 8~9 天必进永久饥荒（P1.4 测试靠预置农田才跑通） | 常量集中在 `core/src/tribe/tribe_internal.h`；P1.9 把 `FORAGE_GRAIN_PER_WORKER_PER_MILLE` 提到 6000~8000，或加每聚落基础食物产出 | P1.9 平衡 | P1.9 首个矩阵前 |
+| Q15 | `grant_eureka` 只有一个研究进度槽：`Tribe` 没有 per-tech 尤里卡存储，非当前在研科技的尤里卡会被丢弃 | 现为"空闲则以该科技起研并给 50%"；建议 P1.9 前给 `research.h` 加 `eureka_progress[Tech::Count]` | P2.7 掉落/尤里卡 | P2.7 前 |
+| Q16 | tactics 缺"异兽元素亲和"数据：元素克制暂用目标主手武器元素代理 | P2.5 需在 `species_defs.h` 增补 `element` 字段（增字段，冻结①允许） | P2.5 | P2.5 开工前 |
+| Q17 | A5 建筑哈希比对口径：跨整 tick 会因 prestige/stock 变化而变 | 明确为**只在落雷结算函数前后比对**（不跨 tick），P1.5 测试按此写，P1.9 全量复跑同口径 | P1.5/P1.9 | P1.5 出口 |
+| Q18 | "守卫降低兽袭损失"归属未定：tribe 只统计守卫人数，兽袭在 agent/heaven 侧 | 归 P1.7 sim 层统一结算：兽袭损失 ×（1000−守卫权重×k） | P1.7 | P1.7 出口前 |
+| Q19 | `SettlementContext` 无 Tribe 参数 → DevFocus 的采集/生产/狩猎通道加成无法在 tribe 内生效 | P1.7 sim 层把 focus 加成折进 `SettlementContext.yield_mul`（近似）；精确 per-channel 需 amend `settlement.h` | P1.7 | P1.7 出口前 |
