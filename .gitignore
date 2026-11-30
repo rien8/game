@@ -23,3 +23,6 @@ game/.godot/
 # External raw assets & docs
 assert/
 doc/google-driver/
+
+# Local raw asset mirror (not referenced by scripts; gitignored)
+google_driver/
