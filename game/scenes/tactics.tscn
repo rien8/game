@@ -1,0 +1,340 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/tactics_scene.gd" id="1_tactics"]
+[ext_resource type="Script" path="res://scripts/hex_view.gd" id="2_hex"]
+
+[node name="Tactics" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("1_tactics")
+
+[node name="Backdrop" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0.039, 0.047, 0.055, 1)
+
+[node name="BoardFrame" type="Control" parent="."]
+clip_contents = true
+layout_mode = 0
+offset_left = 324.0
+offset_top = 88.0
+offset_right = 1156.0
+offset_bottom = 748.0
+mouse_filter = 2
+
+[node name="BoardBg" type="ColorRect" parent="BoardFrame"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0.055, 0.065, 0.075, 1)
+
+[node name="HexView" type="Node2D" parent="BoardFrame"]
+script = ExtResource("2_hex")
+
+[node name="TopBar" type="PanelContainer" parent="."]
+layout_mode = 0
+offset_left = 20.0
+offset_top = 16.0
+offset_right = 1420.0
+offset_bottom = 72.0
+
+[node name="TopHBox" type="HBoxContainer" parent="TopBar"]
+layout_mode = 2
+theme_override_constants/separation = 18
+
+[node name="TitleLabel" type="Label" parent="TopBar/TopHBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.831373, 0.705882, 0.458824, 1)
+theme_override_font_sizes/font_size = 22
+text = "围猎 · 中型"
+
+[node name="TurnsLabel" type="Label" parent="TopBar/TopHBox"]
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_colors/font_color = Color(0.941176, 0.921569, 0.882353, 1)
+theme_override_font_sizes/font_size = 17
+text = "第 1 回合"
+
+[node name="TopSpacer" type="Control" parent="TopBar/TopHBox"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+
+[node name="CurrentLabel" type="Label" parent="TopBar/TopHBox"]
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_colors/font_color = Color(0.498039, 0.658824, 0.560784, 1)
+theme_override_font_sizes/font_size = 16
+text = "当前：—"
+
+[node name="AutoButton" type="Button" parent="TopBar/TopHBox"]
+custom_minimum_size = Vector2(120, 40)
+layout_mode = 2
+text = "自动战斗"
+
+[node name="PauseButton" type="Button" parent="TopBar/TopHBox"]
+custom_minimum_size = Vector2(90, 40)
+layout_mode = 2
+text = "暂停"
+
+[node name="LeftPanel" type="PanelContainer" parent="."]
+layout_mode = 0
+offset_left = 20.0
+offset_top = 88.0
+offset_right = 312.0
+offset_bottom = 748.0
+
+[node name="LeftVBox" type="VBoxContainer" parent="LeftPanel"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="CurrentTitle" type="Label" parent="LeftPanel/LeftVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.831373, 0.705882, 0.458824, 1)
+theme_override_font_sizes/font_size = 16
+text = "当前单位"
+
+[node name="UnitNameLabel" type="Label" parent="LeftPanel/LeftVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.941176, 0.921569, 0.882353, 1)
+theme_override_font_sizes/font_size = 19
+text = "—"
+autowrap_mode = 2
+
+[node name="HpLabel" type="Label" parent="LeftPanel/LeftVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.941176, 0.921569, 0.882353, 1)
+theme_override_font_sizes/font_size = 14
+text = "气血 —"
+autowrap_mode = 2
+
+[node name="WeaponLabel" type="Label" parent="LeftPanel/LeftVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.607843, 0.627451, 0.65098, 1)
+theme_override_font_sizes/font_size = 13
+text = "兵器 —"
+autowrap_mode = 2
+
+[node name="StateLabel" type="Label" parent="LeftPanel/LeftVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.607843, 0.627451, 0.65098, 1)
+theme_override_font_sizes/font_size = 13
+text = "状态 —"
+autowrap_mode = 2
+
+[node name="SkillTitle" type="Label" parent="LeftPanel/LeftVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.831373, 0.705882, 0.458824, 1)
+theme_override_font_sizes/font_size = 15
+text = "战技（1–4 选择）"
+
+[node name="SkillsBox" type="VBoxContainer" parent="LeftPanel/LeftVBox"]
+layout_mode = 2
+theme_override_constants/separation = 5
+
+[node name="LeftSpacer" type="Control" parent="LeftPanel/LeftVBox"]
+layout_mode = 2
+size_flags_vertical = 3
+mouse_filter = 2
+
+[node name="HintLabel" type="Label" parent="LeftPanel/LeftVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.607843, 0.627451, 0.65098, 0.8)
+theme_override_font_sizes/font_size = 11
+text = "左键点格 · 右键取消 · 滚轮缩放 0.6~1.6 · 拖拽平移"
+autowrap_mode = 2
+
+[node name="RightPanel" type="PanelContainer" parent="."]
+layout_mode = 0
+offset_left = 1168.0
+offset_top = 88.0
+offset_right = 1420.0
+offset_bottom = 748.0
+
+[node name="RightVBox" type="VBoxContainer" parent="RightPanel"]
+layout_mode = 2
+theme_override_constants/separation = 7
+
+[node name="TimelineTitle" type="Label" parent="RightPanel/RightVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.831373, 0.705882, 0.458824, 1)
+theme_override_font_sizes/font_size = 15
+text = "CTB 时间轴（前 8）"
+autowrap_mode = 2
+
+[node name="TimelineBox" type="VBoxContainer" parent="RightPanel/RightVBox"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="TimelineSpacer" type="Control" parent="RightPanel/RightVBox"]
+layout_mode = 2
+size_flags_vertical = 3
+mouse_filter = 2
+
+[node name="TimelineHint" type="Label" parent="RightPanel/RightVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.607843, 0.627451, 0.65098, 0.8)
+theme_override_font_sizes/font_size = 11
+text = "金＝我方 · 朱＝敌方\n数字为 next_act（越小越先动）"
+autowrap_mode = 2
+
+[node name="BottomBar" type="PanelContainer" parent="."]
+layout_mode = 0
+offset_left = 20.0
+offset_top = 760.0
+offset_right = 1420.0
+offset_bottom = 880.0
+
+[node name="BottomVBox" type="VBoxContainer" parent="BottomBar"]
+layout_mode = 2
+theme_override_constants/separation = 5
+
+[node name="ActionRow" type="HBoxContainer" parent="BottomBar/BottomVBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="MoveButton" type="Button" parent="BottomBar/BottomVBox/ActionRow"]
+custom_minimum_size = Vector2(112, 38)
+layout_mode = 2
+text = "移动"
+
+[node name="AttackButton" type="Button" parent="BottomBar/BottomVBox/ActionRow"]
+custom_minimum_size = Vector2(112, 38)
+layout_mode = 2
+text = "攻击"
+
+[node name="SkillButton" type="Button" parent="BottomBar/BottomVBox/ActionRow"]
+custom_minimum_size = Vector2(112, 38)
+layout_mode = 2
+text = "技能"
+
+[node name="DefendButton" type="Button" parent="BottomBar/BottomVBox/ActionRow"]
+custom_minimum_size = Vector2(112, 38)
+layout_mode = 2
+text = "防御"
+
+[node name="SwapButton" type="Button" parent="BottomBar/BottomVBox/ActionRow"]
+custom_minimum_size = Vector2(112, 38)
+layout_mode = 2
+text = "换武器"
+
+[node name="WaitButton" type="Button" parent="BottomBar/BottomVBox/ActionRow"]
+custom_minimum_size = Vector2(112, 38)
+layout_mode = 2
+text = "待机"
+
+[node name="RetreatButton" type="Button" parent="BottomBar/BottomVBox/ActionRow"]
+custom_minimum_size = Vector2(112, 38)
+layout_mode = 2
+text = "撤离"
+
+[node name="AiStepButton" type="Button" parent="BottomBar/BottomVBox/ActionRow"]
+custom_minimum_size = Vector2(126, 38)
+layout_mode = 2
+text = "AI 一步"
+
+[node name="ActionSpacer" type="Control" parent="BottomBar/BottomVBox/ActionRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+
+[node name="KeyHintLabel" type="Label" parent="BottomBar/BottomVBox/ActionRow"]
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_colors/font_color = Color(0.607843, 0.627451, 0.65098, 0.8)
+theme_override_font_sizes/font_size = 11
+text = "空格=AI一步 · F=自动战斗 · Esc=取消/关闭"
+
+[node name="StatusLabel" type="Label" parent="BottomBar/BottomVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.941176, 0.921569, 0.882353, 1)
+theme_override_font_sizes/font_size = 14
+text = "状态：等待指令"
+autowrap_mode = 2
+
+[node name="PreviewLabel" type="Label" parent="BottomBar/BottomVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.639216, 0.788235, 0.721569, 1)
+theme_override_font_sizes/font_size = 13
+text = "预览：悬停地块 / 敌方单位查看命中与伤害区间"
+autowrap_mode = 2
+
+[node name="ResultOverlay" type="Control" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Dim" type="ColorRect" parent="ResultOverlay"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0.019608, 0.023529, 0.027451, 0.82)
+
+[node name="Center" type="CenterContainer" parent="ResultOverlay"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="ResultPanel" type="PanelContainer" parent="ResultOverlay/Center"]
+custom_minimum_size = Vector2(520, 320)
+layout_mode = 2
+
+[node name="ResultVBox" type="VBoxContainer" parent="ResultOverlay/Center/ResultPanel"]
+layout_mode = 2
+theme_override_constants/separation = 18
+alignment = 1
+
+[node name="ResultTitle" type="Label" parent="ResultOverlay/Center/ResultPanel/ResultVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.831373, 0.705882, 0.458824, 1)
+theme_override_font_sizes/font_size = 64
+text = "胜"
+horizontal_alignment = 1
+
+[node name="ResultDetail" type="Label" parent="ResultOverlay/Center/ResultPanel/ResultVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.941176, 0.921569, 0.882353, 1)
+theme_override_font_sizes/font_size = 17
+text = "围猎 · 中型 · 共 0 回合"
+horizontal_alignment = 1
+autowrap_mode = 2
+
+[node name="ResultHint" type="Label" parent="ResultOverlay/Center/ResultPanel/ResultVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.607843, 0.627451, 0.65098, 1)
+theme_override_font_sizes/font_size = 12
+text = "沙盒战（Q35）：战果不回写世界，返回后世界状态不变。"
+horizontal_alignment = 1
+autowrap_mode = 2
+
+[node name="ReturnButton" type="Button" parent="ResultOverlay/Center/ResultPanel/ResultVBox"]
+custom_minimum_size = Vector2(240, 46)
+layout_mode = 2
+size_flags_horizontal = 4
+text = "返回世界壳"

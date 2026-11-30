@@ -5,6 +5,8 @@ extends Control
 const Assets := preload("res://scripts/asset_manifest.gd")
 const RunCfg := preload("res://scripts/run_config.gd")
 const WORLD_MAP_SCENE := preload("res://scenes/world_map.tscn")
+## P4.5 演武场（战棋覆盖层）：用当前世界 seed/domain 开一场沙盒围猎，返回时世界不动（Q35）。
+const TACTICS_SCENE := preload("res://scenes/tactics.tscn")
 
 ## P4.3 五个首领面板：政令坞 / 科技树 / 炼器坊 / 异兽志 / 先遣队。
 const PANEL_SCENES := {
@@ -79,6 +81,8 @@ var _run_summary := ""
 ## 打开中的首领面板（null = 无面板；有面板时自动推演暂停）。
 var _panel: Control = null
 var _panel_id := ""
+## 打开中的演武场战棋覆盖层（null = 未打开；打开时自动推演暂停、世界冻结但保留）。
+var _tactics: Control = null
 
 @onready var _background: ColorRect = $Background
 @onready var _topbar: PanelContainer = $Margin/Layout/TopBar
@@ -100,6 +104,7 @@ var _panel_id := ""
 @onready var _step1_btn: Button = $Margin/Layout/Footer/Step1Button
 @onready var _pause_btn: Button = $Margin/Layout/Footer/PauseButton
 @onready var _back_btn: Button = $Margin/Layout/Footer/BackButton
+@onready var _tactics_btn: Button = $Margin/Layout/PanelBar/TacticsButton
 @onready var _status: Label = $Margin/Layout/Footer/StatusLabel
 @onready var _error_dialog: AcceptDialog = $ErrorDialog
 @onready var _panel_layer: CanvasLayer = $PanelLayer
@@ -176,7 +181,7 @@ func _fit_map_camera() -> void:
 
 
 func _process(delta: float) -> void:
-	if _panel != null:
+	if _panel != null or _tactics != null:
 		return
 	if not _playing or _paused or _world == null:
 		return
@@ -363,6 +368,10 @@ func _wire_buttons() -> void:
 		var panel_button: Button = _panel_buttons[id]
 		_apply_button_skin(panel_button)
 		panel_button.pressed.connect(_on_panel_button.bind(String(id)))
+	# P4.5 演武场：唯一入口，用鎏金主按钮样式强调。
+	_apply_button_skin(_tactics_btn, true)
+	_tactics_btn.text = "演武场"
+	_tactics_btn.pressed.connect(_on_tactics)
 	_step30_btn.text = "推进 30 天"
 	_step1_btn.text = "推进 1 天"
 	_pause_btn.text = "暂停"
@@ -416,6 +425,71 @@ func close_panel() -> void:
 
 func _on_panel_button(id: String) -> void:
 	open_panel(id)
+
+
+# ---------------------------------------------------------------------------
+# P4.5 演武场：战棋覆盖层（不切场景，世界实例保持存活；关闭后继续推演，世界状态不变）
+# ---------------------------------------------------------------------------
+
+## 用当前世界的 seed / domain（随机域取 stats 里的实际域）打开一场沙盒围猎。
+func open_tactics() -> bool:
+	if _world == null:
+		_set_status("世界尚未创建，无法打开演武场。", CINNABAR)
+		return false
+	if _tactics != null:
+		return true
+	if _panel != null:
+		close_panel()
+	var overlay := TACTICS_SCENE.instantiate() as Control
+	if overlay == null:
+		_set_status("演武场场景实例化失败。", CINNABAR)
+		return false
+	var actual_domain := int(_world.stats().get("domain", RunCfg.domain))
+	# 覆盖层方式：不 change_scene，只给 @export 的 seed/domain 赋值后挂到 CanvasLayer。
+	overlay.set("seed", RunCfg.seed_value)
+	overlay.set("domain", actual_domain)
+	_panel_layer.add_child(overlay)
+	overlay.connect("closed", _on_tactics_closed)
+	_tactics = overlay
+	_auto_accum = 0.0
+	_set_status(
+		"演武场：手动围猎（沙盒战 Q35：不回写世界）。Esc / 结算后返回世界壳。", GOLD
+	)
+	return true
+
+
+## 关闭演武场覆盖层（由战棋场景的 closed 信号触发）。
+func close_tactics() -> void:
+	if _tactics == null:
+		return
+	var overlay := _tactics
+	_tactics = null
+	if is_instance_valid(overlay):
+		if overlay.get_parent() != null:
+			overlay.get_parent().remove_child(overlay)
+		overlay.queue_free()
+	_auto_accum = 0.0
+	if _playing and not _paused:
+		_set_status("已离开演武场，继续自动推演（每 %.1f 秒 1 天）。" % AUTO_STEP_INTERVAL, SMOKE)
+	else:
+		_set_status("已离开演武场。", SMOKE)
+
+
+func _on_tactics() -> void:
+	open_tactics()
+
+
+func _on_tactics_closed(result: Dictionary) -> void:
+	var winner := int(result.get("winner", -1))
+	var turns := int(result.get("turns", 0))
+	var text := "演武场战报：%s · %d 回合（沙盒战，世界状态不变）" % [
+		"我方胜" if winner == 0 else ("敌方胜" if winner == 1 else "未分胜负"), turns,
+	]
+	_push_log(text)
+	close_tactics()
+	# 返回世界壳后刷新 HUD / 天机纪事（世界本身未变：沙盒战 Q35 不回写）。
+	_refresh_all()
+	_refresh_map()
 
 
 func _make_run_summary() -> String:
@@ -597,7 +671,7 @@ func _set_status(text: String, color: Color) -> void:
 
 func _fail(message: String) -> void:
 	_playing = false
-	for button in [_step30_btn, _step1_btn, _pause_btn]:
+	for button in [_step30_btn, _step1_btn, _pause_btn, _tactics_btn]:
 		(button as Button).disabled = true
 	for id in _panel_buttons.keys():
 		(_panel_buttons[id] as Button).disabled = true

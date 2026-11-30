@@ -210,6 +210,11 @@ custom_minimum_size = Vector2(130, 40)
 layout_mode = 2
 text = "先遣队"
 
+[node name="TacticsButton" type="Button" parent="Margin/Layout/PanelBar"]
+custom_minimum_size = Vector2(130, 40)
+layout_mode = 2
+text = "演武场"
+
 [node name="PanelBarSpacer" type="Control" parent="Margin/Layout/PanelBar"]
 layout_mode = 2
 size_flags_horizontal = 3
