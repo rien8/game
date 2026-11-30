@@ -32,7 +32,7 @@ variant_suffix = "" if is_release else "_dbg"
 # core/src/<module>/ and must not include Godot headers.
 # ---------------------------------------------------------------------------
 CORE_MODULES = [
-	"map",  # transitional: becomes "world" in P0.4
+	"world",  # P0.4: migrated from the legacy map module (golden hashes pinned)
 ]
 
 

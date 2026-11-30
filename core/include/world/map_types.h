@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <string_view>
 
-namespace core::map {
+namespace core::world {
 
 inline constexpr uint32_t DEFAULT_MAP_WIDTH = 128;
 inline constexpr uint32_t DEFAULT_MAP_HEIGHT = 128;
@@ -180,4 +180,4 @@ struct MapSummaryStats {
 	double total_meat_food = 0.0;
 };
 
-} // namespace core::map
+} // namespace core::world

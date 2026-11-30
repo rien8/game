@@ -1,7 +1,7 @@
 #pragma once
 
-#include "map/map_config.h"
-#include "map/map_types.h"
+#include "world/map_config.h"
+#include "world/map_types.h"
 
 #include <cstdint>
 #include <expected>
@@ -9,11 +9,11 @@
 #include <string_view>
 #include <vector>
 
-namespace core::map {
+namespace core::world {
 
-class MapWorld {
+class WorldMap {
 public:
-	MapWorld() noexcept = default;
+	WorldMap() noexcept = default;
 
 	[[nodiscard]] std::expected<void, MapError> generate(
 		uint32_t width,
@@ -128,4 +128,4 @@ private:
 	std::vector<uint8_t> m_near_vein_mask;
 };
 
-} // namespace core::map
+} // namespace core::world

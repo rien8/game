@@ -6,7 +6,7 @@
 //
 // Later phases extend this file with run/matrix/bench/idle/data_check (P1.8).
 
-#include "map/map_world.h"
+#include "world/world_map.h"
 
 #include <bit>
 #include <charconv>
@@ -50,7 +50,7 @@ private:
 	uint64_t m_state = BASIS;
 };
 
-[[nodiscard]] uint64_t hash_map(const core::map::MapWorld& world) noexcept {
+[[nodiscard]] uint64_t hash_map(const core::world::WorldMap& world) noexcept {
 	Hash64 hasher;
 	hasher.unsigned_value(static_cast<uint64_t>(world.width()));
 	hasher.unsigned_value(static_cast<uint64_t>(world.height()));
@@ -58,7 +58,7 @@ private:
 
 	const auto tiles = world.tiles();
 	hasher.unsigned_value(static_cast<uint64_t>(tiles.size()));
-	for (const core::map::MapTile& tile : tiles) {
+	for (const core::world::MapTile& tile : tiles) {
 		hasher.value(static_cast<uint8_t>(tile.biome));
 		hasher.value(static_cast<uint8_t>(tile.settlement));
 		hasher.value(tile.surface_flags);
@@ -77,7 +77,7 @@ private:
 
 	const auto props = world.props();
 	hasher.unsigned_value(static_cast<uint64_t>(props.size()));
-	for (const core::map::MapPropInstance& prop : props) {
+	for (const core::world::MapPropInstance& prop : props) {
 		hasher.value(static_cast<uint8_t>(prop.kind));
 		hasher.value(prop.anchor_tx);
 		hasher.value(prop.anchor_ty);
@@ -163,10 +163,10 @@ struct DumpOptions {
 
 	for (uint32_t index = 0; index < options.seeds; ++index) {
 		const uint64_t seed = static_cast<uint64_t>(index) * 7919ull + 12345ull;
-		core::map::MapWorld world;
+		core::world::WorldMap world;
 		const auto result = world.generate(options.size, options.size, seed);
 		if (!result) {
-			std::println(stderr, "[dump-tiles] seed {} generation failed: {}", seed, core::map::to_string(result.error()));
+			std::println(stderr, "[dump-tiles] seed {} generation failed: {}", seed, core::world::to_string(result.error()));
 			++failures;
 			continue;
 		}

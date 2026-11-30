@@ -1,4 +1,4 @@
-#include "map/map_world.h"
+#include "world/world_map.h"
 #include "map_internal.h"
 #include "map_noise.h"
 
@@ -6,9 +6,9 @@
 #include <cstdint>
 #include <vector>
 
-namespace core::map {
+namespace core::world {
 
-const MapTile& MapWorld::tile_at(int32_t tx, int32_t ty) const noexcept {
+const MapTile& WorldMap::tile_at(int32_t tx, int32_t ty) const noexcept {
 	static constexpr MapTile FALLBACK_TILE{};
 	if (m_tiles.empty() || m_width == 0 || m_height == 0) {
 		return FALLBACK_TILE;
@@ -18,7 +18,7 @@ const MapTile& MapWorld::tile_at(int32_t tx, int32_t ty) const noexcept {
 	return m_tiles[detail::tile_idx(cx, cy, m_width)];
 }
 
-std::span<const uint8_t> MapWorld::main_land_mask() const noexcept {
+std::span<const uint8_t> WorldMap::main_land_mask() const noexcept {
 	if (m_land_mask_dirty && !m_tiles.empty() && m_width > 0 && m_height > 0) {
 		uint32_t ignored_min = 0;
 		(void)detail::compute_main_land_mask(m_tiles, m_width, m_height, m_land_mask, &ignored_min);
@@ -27,7 +27,7 @@ std::span<const uint8_t> MapWorld::main_land_mask() const noexcept {
 	return m_land_mask;
 }
 
-void MapWorld::rebuild_near_vein_mask() noexcept {
+void WorldMap::rebuild_near_vein_mask() noexcept {
 	m_near_vein_mask.assign(m_tiles.size(), 0u);
 	if (m_width == 0 || m_height == 0) {
 		return;
@@ -53,7 +53,7 @@ void MapWorld::rebuild_near_vein_mask() noexcept {
 	}
 }
 
-void MapWorld::mark_tile_dirty(uint32_t tx, uint32_t ty, bool prop_changed) noexcept {
+void WorldMap::mark_tile_dirty(uint32_t tx, uint32_t ty, bool prop_changed) noexcept {
 	++m_revisions.terrain_revision;
 	const uint32_t chunks_x = std::max(1u, (m_width + CHUNK_SIZE - 1u) / CHUNK_SIZE);
 	const uint32_t cx = tx / CHUNK_SIZE;
@@ -70,7 +70,7 @@ void MapWorld::mark_tile_dirty(uint32_t tx, uint32_t ty, bool prop_changed) noex
 	}
 }
 
-void MapWorld::mark_all_dirty() noexcept {
+void WorldMap::mark_all_dirty() noexcept {
 	++m_revisions.terrain_revision;
 	m_revisions.dirty_chunk_mask = ~0ull;
 	m_revisions.dirty_chunks_truncated = false;
@@ -78,7 +78,7 @@ void MapWorld::mark_all_dirty() noexcept {
 	++m_revisions.prop_revision;
 }
 
-void MapWorld::push_change(
+void WorldMap::push_change(
 	uint32_t tx,
 	uint32_t ty,
 	Biome old_b,
@@ -103,20 +103,20 @@ void MapWorld::push_change(
 	});
 }
 
-uint64_t MapWorld::consume_dirty_chunks() noexcept {
+uint64_t WorldMap::consume_dirty_chunks() noexcept {
 	const uint64_t mask = m_revisions.dirty_chunk_mask;
 	m_revisions.dirty_chunk_mask = 0;
 	m_revisions.dirty_chunks_truncated = false;
 	return mask;
 }
 
-std::vector<MapChangeRecord> MapWorld::pop_change_logs() noexcept {
+std::vector<MapChangeRecord> WorldMap::pop_change_logs() noexcept {
 	std::vector<MapChangeRecord> out;
 	out.swap(m_change_logs);
 	return out;
 }
 
-void MapWorld::rebuild_props() const noexcept {
+void WorldMap::rebuild_props() const noexcept {
 	m_props.clear();
 	m_props_dirty = false;
 	if (m_width == 0 || m_height == 0) {
@@ -251,7 +251,7 @@ void MapWorld::rebuild_props() const noexcept {
 	});
 }
 
-MapSummaryStats MapWorld::summary_stats() const noexcept {
+MapSummaryStats WorldMap::summary_stats() const noexcept {
 	MapSummaryStats st{
 		.width = m_width,
 		.height = m_height,
@@ -289,7 +289,7 @@ MapSummaryStats MapWorld::summary_stats() const noexcept {
 	return st;
 }
 
-std::string_view MapWorld::biome_name(Biome b) noexcept {
+std::string_view WorldMap::biome_name(Biome b) noexcept {
 	switch (b) {
 		case Biome::Water: return "水域";
 		case Biome::Wasteland: return "荒地";
@@ -301,7 +301,7 @@ std::string_view MapWorld::biome_name(Biome b) noexcept {
 	return "未知";
 }
 
-std::string_view MapWorld::settlement_name(SettlementState s) noexcept {
+std::string_view WorldMap::settlement_name(SettlementState s) noexcept {
 	switch (s) {
 		case SettlementState::None: return "无";
 		case SettlementState::SmallActive: return "初建聚落";
@@ -312,7 +312,7 @@ std::string_view MapWorld::settlement_name(SettlementState s) noexcept {
 	return "无";
 }
 
-std::string_view MapWorld::change_reason_name(MapChangeReason r) noexcept {
+std::string_view WorldMap::change_reason_name(MapChangeReason r) noexcept {
 	switch (r) {
 		case MapChangeReason::NaturalSuccession: return "自然演替";
 		case MapChangeReason::ActivityPressure: return "人兽活动";
@@ -329,4 +329,4 @@ std::string_view MapWorld::change_reason_name(MapChangeReason r) noexcept {
 	return "地形变化";
 }
 
-} // namespace core::map
+} // namespace core::world

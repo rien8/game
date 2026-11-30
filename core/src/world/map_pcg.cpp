@@ -1,4 +1,4 @@
-#include "map/map_world.h"
+#include "world/world_map.h"
 #include "map_internal.h"
 #include "map_noise.h"
 
@@ -8,7 +8,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace core::map {
+namespace core::world {
 
 namespace {
 
@@ -140,7 +140,7 @@ void smooth_biomes_majority(
 
 } // namespace
 
-std::expected<void, MapError> MapWorld::generate(
+std::expected<void, MapError> WorldMap::generate(
 	uint32_t width,
 	uint32_t height,
 	uint64_t seed,
@@ -438,4 +438,4 @@ std::expected<void, MapError> MapWorld::generate(
 	return {};
 }
 
-} // namespace core::map
+} // namespace core::world

@@ -1,4 +1,4 @@
-#include "map/map_world.h"
+#include "world/world_map.h"
 #include "map_internal.h"
 #include "map_noise.h"
 
@@ -7,7 +7,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace core::map {
+namespace core::world {
 
 namespace {
 
@@ -85,7 +85,7 @@ namespace {
 
 } // namespace
 
-bool MapWorld::try_apply_biome_change(
+bool WorldMap::try_apply_biome_change(
 	uint32_t tx,
 	uint32_t ty,
 	Biome new_biome,
@@ -120,7 +120,7 @@ bool MapWorld::try_apply_biome_change(
 	return true;
 }
 
-void MapWorld::step(uint32_t steps) noexcept {
+void WorldMap::step(uint32_t steps) noexcept {
 	if (m_width == 0 || m_height == 0 || steps == 0) {
 		return;
 	}
@@ -132,7 +132,7 @@ void MapWorld::step(uint32_t steps) noexcept {
 	}
 }
 
-void MapWorld::step_environment_and_succession() noexcept {
+void WorldMap::step_environment_and_succession() noexcept {
 	const uint32_t w = m_width;
 	const uint32_t h = m_height;
 	const bool do_succession = (m_tick_count % 60u) == 0u;
@@ -297,7 +297,7 @@ void MapWorld::step_environment_and_succession() noexcept {
 	}
 }
 
-std::expected<uint32_t, MapError> MapWorld::place_settlement(int32_t tx, int32_t ty, bool large) noexcept {
+std::expected<uint32_t, MapError> WorldMap::place_settlement(int32_t tx, int32_t ty, bool large) noexcept {
 	if (!detail::in_bounds(tx, ty, m_width, m_height)) {
 		return std::unexpected(MapError::OutOfBounds);
 	}
@@ -318,7 +318,7 @@ std::expected<uint32_t, MapError> MapWorld::place_settlement(int32_t tx, int32_t
 	return sid;
 }
 
-std::expected<void, MapError> MapWorld::upgrade_settlement(int32_t tx, int32_t ty) noexcept {
+std::expected<void, MapError> WorldMap::upgrade_settlement(int32_t tx, int32_t ty) noexcept {
 	if (!detail::in_bounds(tx, ty, m_width, m_height)) {
 		return std::unexpected(MapError::OutOfBounds);
 	}
@@ -335,7 +335,7 @@ std::expected<void, MapError> MapWorld::upgrade_settlement(int32_t tx, int32_t t
 	return {};
 }
 
-std::expected<void, MapError> MapWorld::downgrade_settlement(int32_t tx, int32_t ty) noexcept {
+std::expected<void, MapError> WorldMap::downgrade_settlement(int32_t tx, int32_t ty) noexcept {
 	if (!detail::in_bounds(tx, ty, m_width, m_height)) {
 		return std::unexpected(MapError::OutOfBounds);
 	}
@@ -352,7 +352,7 @@ std::expected<void, MapError> MapWorld::downgrade_settlement(int32_t tx, int32_t
 	return {};
 }
 
-float MapWorld::consume_herb_food(int32_t tx, int32_t ty, float requested) noexcept {
+float WorldMap::consume_herb_food(int32_t tx, int32_t ty, float requested) noexcept {
 	if (requested <= 0.0f || !detail::in_bounds(tx, ty, m_width, m_height)) {
 		return 0.0f;
 	}
@@ -362,7 +362,7 @@ float MapWorld::consume_herb_food(int32_t tx, int32_t ty, float requested) noexc
 	return taken;
 }
 
-float MapWorld::consume_meat_food(int32_t tx, int32_t ty, float requested) noexcept {
+float WorldMap::consume_meat_food(int32_t tx, int32_t ty, float requested) noexcept {
 	if (requested <= 0.0f || !detail::in_bounds(tx, ty, m_width, m_height)) {
 		return 0.0f;
 	}
@@ -372,7 +372,7 @@ float MapWorld::consume_meat_food(int32_t tx, int32_t ty, float requested) noexc
 	return taken;
 }
 
-std::expected<void, MapError> MapWorld::mark_settlement_extinct(int32_t tx, int32_t ty) noexcept {
+std::expected<void, MapError> WorldMap::mark_settlement_extinct(int32_t tx, int32_t ty) noexcept {
 	if (!detail::in_bounds(tx, ty, m_width, m_height)) {
 		return std::unexpected(MapError::OutOfBounds);
 	}
@@ -393,7 +393,7 @@ std::expected<void, MapError> MapWorld::mark_settlement_extinct(int32_t tx, int3
 	return {};
 }
 
-std::expected<void, MapError> MapWorld::apply_activity_pressure(
+std::expected<void, MapError> WorldMap::apply_activity_pressure(
 	ActivityKind kind,
 	int32_t tx,
 	int32_t ty,
@@ -478,7 +478,7 @@ std::expected<void, MapError> MapWorld::apply_activity_pressure(
 	return {};
 }
 
-std::expected<void, MapError> MapWorld::apply_divine_intervention(
+std::expected<void, MapError> WorldMap::apply_divine_intervention(
 	DivineMapPower power,
 	int32_t tx,
 	int32_t ty
@@ -574,7 +574,7 @@ std::expected<void, MapError> MapWorld::apply_divine_intervention(
 	return {};
 }
 
-std::expected<void, MapError> MapWorld::trigger_calamity(
+std::expected<void, MapError> WorldMap::trigger_calamity(
 	MapCalamityKind kind,
 	int32_t tx,
 	int32_t ty,
@@ -667,4 +667,4 @@ std::expected<void, MapError> MapWorld::trigger_calamity(
 	return {};
 }
 
-} // namespace core::map
+} // namespace core::world

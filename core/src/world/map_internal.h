@@ -1,6 +1,6 @@
 #pragma once
 
-#include "map/map_types.h"
+#include "world/map_types.h"
 
 #include <algorithm>
 #include <array>
@@ -9,7 +9,7 @@
 #include <span>
 #include <vector>
 
-namespace core::map::detail {
+namespace core::world::detail {
 
 [[nodiscard]] constexpr bool in_bounds(int32_t x, int32_t y, uint32_t w, uint32_t h) noexcept {
 	return x >= 0 && y >= 0 && x < static_cast<int32_t>(w) && y < static_cast<int32_t>(h);
@@ -254,4 +254,4 @@ struct PatchCleanupResult {
 	return total_land > 0 ? static_cast<float>(best_size) / static_cast<float>(total_land) : 0.0f;
 }
 
-} // namespace core::map::detail
+} // namespace core::world::detail

@@ -1,12 +1,12 @@
 #pragma once
 
-#include "map/map_types.h"
+#include "world/map_types.h"
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 
-namespace core::map {
+namespace core::world {
 
 struct BiomeSpec {
 	float max_herb = 0.0f;
@@ -67,4 +67,4 @@ struct PcgMapConfig {
 	float settlement_decay_rate_per_10t = 0.00125f;
 };
 
-} // namespace core::map
+} // namespace core::world

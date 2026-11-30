@@ -4,7 +4,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace core::map::detail {
+namespace core::world::detail {
 
 struct Rng {
 	uint64_t* state = nullptr;
@@ -128,4 +128,4 @@ struct Rng {
 	return ridged_fbm(x + wx, y + wy, base_freq, 4, seed);
 }
 
-} // namespace core::map::detail
+} // namespace core::world::detail
