@@ -250,7 +250,9 @@ TEST_CASE(heaven_tribulation, lightning_only_touches_target_hp_a5) {
 // 触发阈值
 // ---------------------------------------------------------------------------
 TEST_CASE(heaven_tribulation, human_threshold_triggers_at_eighty_not_seventy_nine) {
-	const HeavenConfig config{};
+	// P1.9 平衡把默认阈值调到 68；本用例验证 80 阈值语义，显式指定。
+	HeavenConfig config{};
+	config.stat_threshold = 80;
 	core::agent::Human human = make_human(1, 300);
 
 	// 六维最高 40：不触发。

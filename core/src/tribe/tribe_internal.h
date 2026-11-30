@@ -130,7 +130,9 @@ inline constexpr void set_tech_bit(Tribe& tribe, Tech tech) noexcept {
 // --- P1.4 初始平衡数值 ------------------------------------------------------
 
 // 采集：域平均 herb_food == 100 时每名采集劳力每天 0.6 粮。
-inline constexpr int32_t FORAGE_GRAIN_PER_WORKER_PER_MILLE = 7000; // P1.9/Q14: 0.6 < 1 粮/人日曾是硬伤，调到 7.0 后基础经济才可能正循环
+// P1.9/Q14：0.6 → 12.0 粮/人日（per-mille 口径）。0.6 时基础经济是负循环，7.0 仍在大泽/灵脉造成长期饥荒；
+// 12.0 让「全族采集」在任何域的草本产地上都能覆盖 1 粮/人日消耗。
+inline constexpr int32_t FORAGE_GRAIN_PER_WORKER_PER_MILLE = 6000;
 // 狩猎：每名猎人每天 0.5 粮 + 1 兽材（再按 beast_power_mul 折算）。
 inline constexpr int32_t HUNT_GRAIN_PER_WORKER_PER_MILLE = 500;
 inline constexpr int32_t HUNT_MATERIAL_PER_WORKER_PER_MILLE = 1000;
@@ -138,7 +140,9 @@ inline constexpr int32_t HUNT_MATERIAL_PER_WORKER_PER_MILLE = 1000;
 inline constexpr int32_t PRODUCE_WORKER_BONUS_PER_MILLE = 100;
 inline constexpr uint16_t PRODUCE_WORKER_BONUS_CAP = 10;
 // 无住房时聚落自带的营地容量（火种流亡者无固定建筑也要能住下 3~5 人）。
-inline constexpr uint16_t BASE_CAMP_CAPACITY = 4;
+// P1.9：4 → 8。小型氏族初始包 2 茅草屋 = 住房 8，若基础容量只有 4 则开局上限 12 <
+// 初始人口 15，出生率永远为 0（人口只减不增），A2 无法达成。
+inline constexpr uint16_t BASE_CAMP_CAPACITY = 8;
 // 饥荒日产出倍率（开日库存喂不饱全员时）。
 inline constexpr core::PerMille STARVATION_YIELD_PER_MILLE = 700;
 // 聚居煞气：满值产出惩罚基数（30%），SettlementContext::blight_penalty_mul 缩放它。

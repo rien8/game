@@ -43,7 +43,9 @@ struct HeavenConfig {
 	int32_t bolt_base_power{18};
 	PerMille tribulation_frequency_mul{1000};
 	PerMille difficulty_beast_power_mul{1000};
-	uint8_t stat_threshold{80}; // 六维任意一项达到该值触发天罚候选
+	// P1.9/Q24：80 → 68。Phase 1 没有属性成长路径，初始六维 30~70 时 80 阈值
+	// 永远不会触发；68 让「天生异禀者」自然渡劫（A4 要求天罚有发生）。
+	uint8_t stat_threshold{68}; // 六维任意一项达到该值触发天罚候选
 };
 
 struct HeavenState {

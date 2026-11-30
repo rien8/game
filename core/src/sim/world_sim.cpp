@@ -95,10 +95,14 @@ inline constexpr Tick AI_DECISION_INTERVAL_TICKS = 4;
 inline constexpr Tick TRIBULATION_SCAN_INTERVAL_TICKS = 30;
 // 兽袭评估间隔：30 天一次。
 inline constexpr Tick RAID_SCAN_INTERVAL_TICKS = 30;
-// 饥荒死亡：每个挨饿族人每天 1%。
-inline constexpr int32_t STARVATION_DEATH_PER_MILLE = 10;
-// 出生：每 tick 概率 = 人口 × 2‰（需住房余量）。
-inline constexpr int32_t BIRTH_PER_MILLE_PER_PERSON = 2;
+// 饥荒死亡：每个挨饿族人每天 0.6%。P1.9：1.0% → 0.6%，与更高出生率配对。
+inline constexpr int32_t STARVATION_DEATH_PER_MILLE = 6;
+// P1.9/A3：洪荒档开局 30 天后饥荒致死 ×3（「加大 30 天之后的压力」）。
+// 不建食物建筑的摆烂部落在荒原瘴渊会饿死，而会建猎人营地/农田的首领能活。
+inline constexpr int32_t PRIMORDIAL_STARVATION_LATE_MUL = 3000;
+// 出生：每 tick 概率 = 人口 × 3‰（需住房余量）。P1.9：2 → 3，
+// 让小型氏族在 5 年内能稳定跨过 15 人的先遣队门槛。
+inline constexpr int32_t BIRTH_PER_MILLE_PER_PERSON = 3;
 // 渡劫失败（非洪荒）的虚弱天数。
 inline constexpr uint16_t TRIBULATION_FAILURE_INJURY_DAYS = 30;
 // 寿元上限 55~75 岁：Human 没有 mem 位，用 (id ^ seed) 的稳定散列推导，保证可重放。
@@ -107,12 +111,13 @@ inline constexpr uint16_t LIFESPAN_SPAN_YEARS = 21;
 // 抽象结算换算：
 //   兽袭：enemy_power = 兽数 × 55 × 难度；防守方取最强 5 人，单人 power/10。
 //   围猎：enemy_power = beast_max_hp × 1；参战者单人 power/4。
-inline constexpr int32_t RAID_ENEMY_POWER_PER_BEAST = 55;
+// P1.9：55 → 42。默认值下 5 年长跑里兽袭是人口净减主因（大泽 240 场/5 年，死亡 ≈ 出生 2 倍）。
+inline constexpr int32_t RAID_ENEMY_POWER_PER_BEAST = 42;
 inline constexpr int32_t RAID_DEFENDER_POWER_DIVISOR = 10;
 inline constexpr int32_t HUNT_DEFENDER_POWER_DIVISOR = 4;
 inline constexpr int32_t HUNT_ENEMY_POWER_PER_HP = 1;
 // Q18：每名守卫降低兽袭损失 10%（per-mille），上限 80%。
-inline constexpr int32_t GUARD_MITIGATION_PER_GUARD = 100;
+inline constexpr int32_t GUARD_MITIGATION_PER_GUARD = 120;
 inline constexpr int32_t GUARD_MITIGATION_CAP = 800;
 // 单 tick 内事件里最多回读的天罚/兽袭条数（防御性上限；正常远小于此值）。
 inline constexpr std::size_t MAX_TRIBULATION_OUTCOMES = 64;
@@ -543,13 +548,19 @@ std::expected<WorldSim, core::Error> WorldSim::create(const StartConfig& config)
 	// 9) 天道配置：难度缩放异兽强度；首次聚灵在 30~45 天后。
 	sim.m_heaven_config = heaven::HeavenConfig{};
 	sim.m_heaven_config.difficulty_beast_power_mul = difficulty.beast_power_mul;
-	sim.m_heaven_config.tribulation_frequency_mul = core::PER_MILLE_ONE;
+	sim.m_heaven_config.tribulation_frequency_mul = config.tuning.tribulation_freq_mul;
+	sim.m_heaven_config.stat_threshold = config.tuning.tribulation_threshold;
 	sim.m_heaven_config.surge_frequency_mul = core::PER_MILLE_ONE;
 	sim.m_heaven.next_surge_tick = static_cast<Tick>(sim.m_rng_heaven.range(30, 45));
 
 	// 10) 其余子系统默认值。
 	sim.m_ai = agent::UtilityAi{};
 	sim.m_vanguard_rules = tribe::VanguardRules{};
+	sim.m_vanguard_rules.default_supplies = static_cast<uint8_t>(std::clamp<int32_t>(
+		apply_per_mille_32(static_cast<int32_t>(sim.m_vanguard_rules.default_supplies), config.tuning.vanguard_supplies_mul),
+		1,
+		255
+	));
 	return sim;
 }
 
@@ -561,6 +572,19 @@ std::expected<void, core::Error> WorldSim::spawn_world_population() noexcept {
 		return std::unexpected{player_colony.error()};
 	}
 	spawn_neighbor_colonies();
+	// A7 基准专用注入：正常开局 extra_population 恒 0，见 start_config.h。
+	if (m_config.extra_population > 0 && !m_settlements.empty()) {
+		tribe::Settlement& capital = m_settlements.front();
+		const data::Bloodline bloodline = data::domain_def(m_player_domain).innate_bloodline;
+		for (uint16_t index = 0; index < m_config.extra_population; ++index) {
+			agent::Human extra =
+				make_human(capital.id, capital.owner, capital.center, bloodline, m_rng_agent);
+			extra.pos = choose_land_tile_near(m_map, capital.center, m_rng_agent);
+			extra.hp = agent::human_stats(extra).max_hp;
+			m_humans.push_back(extra);
+			++capital.population;
+		}
+	}
 	return {};
 }
 
@@ -697,9 +721,13 @@ void WorldSim::place_beast_spawns() noexcept {
 	const uint64_t reference_area = 192ull * 192ull;
 	const uint64_t target = (300ull * area) / reference_area;
 	m_ecology_config = agent::BeastEcologyConfig{};
-	m_ecology_config.target_beasts = static_cast<uint32_t>(target == 0 ? 0 : target);
+	const uint64_t tuned_target = apply_per_mille(static_cast<int64_t>(target), m_config.tuning.fauna_mul);
+	m_ecology_config.target_beasts = static_cast<uint32_t>(tuned_target == 0 ? 0 : tuned_target);
 	m_ecology_config.difficulty_beast_power = data::difficulty_def(m_config.difficulty).beast_power_mul;
-	m_ecology_config.difficulty_raid_freq = data::difficulty_def(m_config.difficulty).raid_freq_mul;
+	m_ecology_config.difficulty_raid_freq = apply_per_mille_32(
+		data::difficulty_def(m_config.difficulty).raid_freq_mul,
+		m_config.tuning.raid_size_mul
+	);
 	m_ecology_config.scale_threat_attraction = data::scale_def(m_config.scale).threat_attraction;
 	m_ecology_config.player_spawn = m_player_spawn;
 	m_ecology_config.no_raid_until_tick = world::NO_RAID_DAYS;
@@ -941,9 +969,10 @@ void WorldSim::step_tribes() noexcept {
 			 tribe::channel_bonus_per_mille(tribe::LaborChannel::Produce, focus)) /
 			2;
 		const PerMille focus_mul = static_cast<PerMille>(core::PER_MILLE_ONE + channel_bonus);
+		// P1.9：平衡参数 yield 也要进聚落结算（此前只有难度 yield_mul）。
 		const PerMille yield_mul = static_cast<PerMille>(core::apply_per_mille(
-			static_cast<int64_t>(difficulty.yield_mul),
-			focus_mul
+			core::apply_per_mille(static_cast<int64_t>(difficulty.yield_mul), focus_mul),
+			m_config.tuning.yield_mul
 		));
 
 		const tribe::SettlementContext context{
@@ -1079,7 +1108,19 @@ void WorldSim::step_individuals() noexcept {
 				++human.age_years;
 			}
 		}
-		if (human.age_years >= human_lifespan_years(human.id, m_config.seed)) {
+		// P1.9/Q24：每 10 年六维成长（给 A4 一个天罚触发源；默认 0 = 关闭）。
+		if (m_config.tuning.attr_growth_per_decade > 0 && m_tick > 0 &&
+			m_tick % static_cast<Tick>(core::TICKS_PER_YEAR * 10u) == 0) {
+			for (int16_t& attr_value : human.attrs.values) {
+				const int32_t grown = static_cast<int32_t>(attr_value) + m_config.tuning.attr_growth_per_decade;
+				attr_value = static_cast<int16_t>(grown > 100 ? 100 : grown);
+			}
+		}
+		const int32_t lifespan = apply_per_mille_32(
+			static_cast<int32_t>(human_lifespan_years(human.id, m_config.seed)),
+			m_config.tuning.lifespan_mul
+		);
+		if (human.age_years >= static_cast<uint16_t>(lifespan)) {
 			kill_human(human, m_settlements, m_events, m_tick, m_deaths);
 		}
 	}
@@ -1112,7 +1153,15 @@ void WorldSim::step_individuals() noexcept {
 			if (!is_starving) {
 				continue;
 			}
-			if (m_rng_agent.chance_per_mille(STARVATION_DEATH_PER_MILLE)) {
+			// P1.9/A3：洪荒 30 天后饥荒致死率 ×3，制造「摆烂必死」的压力。
+			const bool primordial_pressure =
+				m_config.difficulty == data::Difficulty::Primordial &&
+				m_tick > static_cast<Tick>(m_config.tuning.pressure_start_day);
+			const int32_t starvation_chance = apply_per_mille_32(
+				apply_per_mille_32(STARVATION_DEATH_PER_MILLE, m_config.tuning.starvation_death_mul),
+				primordial_pressure ? PRIMORDIAL_STARVATION_LATE_MUL : PER_MILLE_ONE
+			);
+			if (m_rng_agent.chance_per_mille(starvation_chance)) {
 				kill_human(human, m_settlements, m_events, m_tick, m_deaths);
 			}
 		}
@@ -1151,8 +1200,10 @@ void WorldSim::step_individuals() noexcept {
 		if (capacity <= settlement.population) {
 			continue;
 		}
-		const int32_t chance =
-			static_cast<int32_t>(settlement.population) * BIRTH_PER_MILLE_PER_PERSON;
+		const int32_t chance = apply_per_mille_32(
+			static_cast<int32_t>(settlement.population) * BIRTH_PER_MILLE_PER_PERSON,
+			m_config.tuning.birth_mul
+		);
 		if (!m_rng_agent.chance_per_mille(chance)) {
 			continue;
 		}
@@ -1249,8 +1300,18 @@ void WorldSim::step_vanguards() noexcept {
 		}
 		const bool was_arrived = vanguard.arrived;
 		const uint8_t members_before = vanguard.member_count;
+		// P1.9：独木舟科技让先遣队可涉水（大泽域水网/岛屿地图）。
+		tribe::VanguardRules march_rules = m_vanguard_rules;
+		march_rules.water_travel = false;
+		if (const tribe::Settlement* origin = find_settlement(vanguard.origin); origin != nullptr) {
+			if (const tribe::Tribe* owner_tribe =
+				find_tribe_in(std::span<const tribe::Tribe>(m_tribes), origin->owner);
+				owner_tribe != nullptr) {
+				march_rules.water_travel = tribe::has_tech(*owner_tribe, data::Tech::DugoutCanoe);
+			}
+		}
 		const tribe::VanguardStepResult result =
-			tribe::step_vanguard(m_vanguards, vanguard.id, m_map, m_layout, m_rng_tribe, m_vanguard_rules);
+			tribe::step_vanguard(m_vanguards, vanguard.id, m_map, m_layout, m_rng_tribe, march_rules);
 
 		// 遭遇战败：被削减的成员（member_count 之后的尾部槽位）死亡。
 		if (result.encounter.occurred && result.encounter.members_lost > 0 &&
@@ -1435,9 +1496,26 @@ void WorldSim::resolve_raids() noexcept {
 				++guards;
 			}
 		}
-		const int32_t mitigation = std::min<int32_t>(
-			GUARD_MITIGATION_CAP,
-			static_cast<int32_t>(guards) * GUARD_MITIGATION_PER_GUARD
+		// P1.9：防御建筑也参与减伤（木栅栏 +150‰/座、瞭望哨塔 +150‰），
+		// 让「建墙的首领」比「摆烂对照组」更能扛住兽袭（A3 的区分度来源）。
+		int32_t defense_bonus = 0;
+		uint32_t palisades = 0;
+		uint32_t towers = 0;
+		for (const tribe::TileImprovement& improvement : settlement->improvements) {
+			if (improvement.kind == data::Building::WoodenPalisade) {
+				++palisades;
+			} else if (improvement.kind == data::Building::Watchtower) {
+				++towers;
+			}
+		}
+		defense_bonus += static_cast<int32_t>(std::min<uint32_t>(palisades, 3)) * 200;
+		defense_bonus += static_cast<int32_t>(std::min<uint32_t>(towers, 2)) * 150;
+		const int32_t mitigation = apply_per_mille_32(
+			std::min<int32_t>(
+				GUARD_MITIGATION_CAP,
+				static_cast<int32_t>(guards) * GUARD_MITIGATION_PER_GUARD + defense_bonus
+			),
+			m_config.tuning.guard_mitigation_mul
 		);
 
 		// 防守方 = 聚落最强 5 名活人（战力整数折算，确定性排序）。
@@ -1456,7 +1534,14 @@ void WorldSim::resolve_raids() noexcept {
 			input.party_power[index] = defenders.powers[index];
 		}
 		input.party_count = defenders.count;
-		input.enemy_power = raid.raid_size * RAID_ENEMY_POWER_PER_BEAST;
+		const PerMille late_pressure =
+			m_tick > static_cast<Tick>(m_config.tuning.pressure_start_day) ? m_config.tuning.late_pressure_mul : PER_MILLE_ONE;
+		int32_t raid_power = raid.raid_size * RAID_ENEMY_POWER_PER_BEAST;
+		raid_power = apply_per_mille_32(raid_power, m_config.tuning.raid_power_mul);
+		// P1.9：难度强度倍率必须进兽袭结算，否则「洪荒」只是兽袭更频繁而单场不变强。
+		raid_power = apply_per_mille_32(raid_power, difficulty.beast_power_mul);
+		raid_power = apply_per_mille_32(raid_power, late_pressure);
+		input.enemy_power = raid_power;
 		input.difficulty_mul = difficulty.beast_power_mul;
 		input.scale = CombatScale::Skirmish;
 		input.seed = m_rng_loot.next_u64();
@@ -1810,8 +1895,11 @@ std::expected<CommandAck, CmdError> WorldSim::apply_command(const Command& comma
 				const uint8_t survivor_count = vanguard->member_count;
 				// Q21：settle_vanguard 会清空新聚落库存（不重复发初始包资源），直接定居
 				// 会当天饥荒。把队伍剩余口粮 supplies_days × 幸存人数折算成起始粮入库。
-				const uint32_t carried_grain =
-					static_cast<uint32_t>(vanguard->supplies_days) * static_cast<uint32_t>(survivor_count);
+				const uint32_t carried_grain = static_cast<uint32_t>(apply_per_mille_32(
+					static_cast<int32_t>(vanguard->supplies_days) *
+						static_cast<int32_t>(survivor_count),
+					m_config.tuning.settle_grain_mul
+				));
 				if (carried_grain > 0) {
 					tribe::stock_add(
 						founded->stock,

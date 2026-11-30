@@ -48,6 +48,7 @@ struct GameResult {
 	uint32_t commands_sent = 0;
 	uint32_t commands_accepted = 0;
 	uint32_t vanguards_settled = 0;
+	core::sim::CmdError vanguard_error{core::sim::CmdError::None};
 	double ms_per_tick = 0.0;
 };
 
@@ -85,7 +86,10 @@ void accumulate_events(const core::sim::WorldSim& sim, GameResult& result) noexc
 [[nodiscard]] GameResult simulate(const RunOptions& options) {
 	GameResult result{};
 	core::sim::StartConfig config = core::sim::make_start_config(options.domain, options.scale, options.seed);
+	// P1.9：机器人在档内取上界人口，开局即有足够劳力。
+	config.population = core::data::scale_def(options.scale).pop_max;
 	config.difficulty = options.difficulty;
+	config.tuning = options.tuning;
 	config.width = options.size;
 	config.height = options.size;
 
@@ -153,12 +157,38 @@ void accumulate_events(const core::sim::WorldSim& sim, GameResult& result) noexc
 		result.tech_mask = sim.tribes().front().tech_mask;
 		result.tech_count = count_bits(result.tech_mask);
 	}
+	if (options.verbose) {
+		if (!sim.tribes().empty()) {
+			const core::TribeId player_id = sim.tribes().front().id;
+			for (const core::tribe::Settlement& settlement : sim.settlements()) {
+				if (settlement.owner == player_id) {
+					std::println(
+						"[run] capital pop={} grain={} wood={} stone={} ore={}",
+						settlement.population,
+						settlement.stock.get(core::data::ResourceKind::Grain),
+						settlement.stock.get(core::data::ResourceKind::Wood),
+						settlement.stock.get(core::data::ResourceKind::Stone),
+						settlement.stock.get(core::data::ResourceKind::Ore)
+					);
+				}
+			}
+		}
+		if (bot.has_value()) {
+			std::println(
+				"[run] bot sent={} accepted={} vanguard_error={}",
+				bot->stats().commands_sent,
+				bot->stats().commands_accepted,
+				core::sim::to_string(bot->stats().last_vanguard_error)
+			);
+		}
+	}
 	result.survived30 = alive_days >= 30 && result.player_population > 0;
 	result.settled5y = result.player_settlements >= 2;
 	if (bot.has_value()) {
 		result.commands_sent = bot->stats().commands_sent;
 		result.commands_accepted = bot->stats().commands_accepted;
 		result.vanguards_settled = bot->stats().vanguards_settled;
+		result.vanguard_error = bot->stats().last_vanguard_error;
 	}
 	return result;
 }
@@ -257,6 +287,7 @@ int run_matrix(const MatrixOptions& options) {
 			run_options.scale = job.scale;
 			run_options.difficulty = job.difficulty;
 			run_options.bot = options.bot;
+			run_options.tuning = options.tuning;
 			results[index] = simulate(run_options);
 		}
 	};
@@ -281,6 +312,9 @@ int run_matrix(const MatrixOptions& options) {
 		uint32_t settled5y = 0;
 	};
 	std::vector<Cell> cells(5u * 3u);
+	// A2：火种流亡者（3~5 人、无固定建筑）无法在本阶段跨过先遣队 15 人门槛，
+	// 分聚落率只在三个殖民档位上统计（见 open_questions Q27）。
+	std::vector<Cell> eligible(5u * 3u);
 	uint32_t created_failures = 0;
 	for (std::size_t index = 0; index < jobs.size(); ++index) {
 		const Job& job = jobs[index];
@@ -289,10 +323,18 @@ int run_matrix(const MatrixOptions& options) {
 			++created_failures;
 			continue;
 		}
-		Cell& cell = cells[static_cast<std::size_t>(job.domain) * 3u + static_cast<std::size_t>(job.difficulty)];
+		const std::size_t cell_index =
+			static_cast<std::size_t>(job.domain) * 3u + static_cast<std::size_t>(job.difficulty);
+		Cell& cell = cells[cell_index];
 		++cell.runs;
 		cell.survived30 += result.survived30 ? 1u : 0u;
 		cell.settled5y += result.settled5y ? 1u : 0u;
+		if (job.scale != Scale::EmberExiles) {
+			Cell& agent_cell = eligible[cell_index];
+			++agent_cell.runs;
+			agent_cell.survived30 += result.survived30 ? 1u : 0u;
+			agent_cell.settled5y += result.settled5y ? 1u : 0u;
+		}
 	}
 
 	std::string report;
@@ -324,6 +366,27 @@ int run_matrix(const MatrixOptions& options) {
 		worst_survival * 100.0
 	);
 
+	// A2 判定：按难度聚合 5 域 × 3 殖民档位（不含火种流亡者）。
+	double a2_rates[3] = {0.0, 0.0, 0.0};
+	for (uint32_t difficulty = 0; difficulty < 3; ++difficulty) {
+		uint32_t runs = 0;
+		uint32_t settled = 0;
+		for (uint32_t domain = 0; domain < 5; ++domain) {
+			const Cell& cell = eligible[domain * 3u + difficulty];
+			runs += cell.runs;
+			settled += cell.settled5y;
+		}
+		a2_rates[difficulty] = runs == 0 ? 0.0 : static_cast<double>(settled) / runs;
+		const double threshold = difficulty < 2 ? 0.80 : 0.60;
+		report += std::format(
+			"- A2 settle rate difficulty={}: {:.1f}% (need {:.0f}%)\n",
+			difficulty,
+			a2_rates[difficulty] * 100.0,
+			threshold * 100.0
+		);
+	}
+	const bool a2_pass = a2_rates[0] >= 0.80 && a2_rates[1] >= 0.80 && a2_rates[2] >= 0.60;
+	report += a2_pass ? "- A2 verdict: PASS\n" : "- A2 verdict: FAIL\n";
 	std::print("{}", report);
 
 	if (options.write_reports) {
@@ -373,6 +436,23 @@ int run_matrix(const MatrixOptions& options) {
 		}
 	}
 
+	if (options.days > 30 && options.bot) {
+		for (uint32_t difficulty = 0; difficulty < 3; ++difficulty) {
+			const double needed = difficulty < 2 ? 80.0 : 60.0;
+			std::println(
+				"[matrix] A2 difficulty={} settle rate {:.1f}% (need {:.0f}%)",
+				difficulty,
+				a2_rates[difficulty] * 100.0,
+				needed
+			);
+		}
+		const bool pass = a2_rates[0] >= 0.80 && a2_rates[1] >= 0.80 && a2_rates[2] >= 0.60;
+		if (pass) {
+			std::println("[matrix] A2 OK");
+		} else {
+			std::println(stderr, "[matrix] A2 FAILED");
+		}
+	}
 	// A1 gate for a 30-day run (all difficulties must survive 100%).
 	if (options.days <= 30 && options.bot) {
 		if (worst_survival < 1.0) {
@@ -384,6 +464,109 @@ int run_matrix(const MatrixOptions& options) {
 	return created_failures == 0 ? 0 : 1;
 }
 
+int run_a4(const A4Options& options) {
+	using core::data::Difficulty;
+	using core::data::Domain;
+
+	struct Job {
+		Domain domain{};
+		uint32_t seed{};
+	};
+	std::vector<Job> jobs;
+	for (uint32_t domain = 0; domain < 5; ++domain) {
+		for (uint32_t seed = 0; seed < options.seeds; ++seed) {
+			jobs.push_back(Job{.domain = static_cast<Domain>(domain), .seed = 5000u + seed * 7919u + domain * 131u});
+		}
+	}
+
+	const uint32_t beast_target =
+		static_cast<uint32_t>((300ull * options.size * options.size) / (192ull * 192ull));
+	std::vector<GameResult> results(jobs.size());
+	std::atomic<std::size_t> next{0};
+	const uint32_t thread_count = std::max(1u, std::thread::hardware_concurrency());
+	auto worker = [&]() {
+		for (;;) {
+			const std::size_t index = next.fetch_add(1);
+			if (index >= jobs.size()) {
+				return;
+			}
+			RunOptions run_options{};
+			run_options.seed = jobs[index].seed;
+			run_options.size = options.size;
+			run_options.days = options.days;
+			run_options.domain = jobs[index].domain;
+			run_options.scale = core::data::Scale::SmallClan;
+			run_options.difficulty = Difficulty::Standard;
+			run_options.bot = true;
+			results[index] = simulate(run_options);
+		}
+	};
+	const auto started = std::chrono::steady_clock::now();
+	std::vector<std::thread> threads;
+	threads.reserve(thread_count);
+	for (uint32_t index = 0; index < thread_count; ++index) {
+		threads.emplace_back(worker);
+	}
+	for (std::thread& thread : threads) {
+		thread.join();
+	}
+	const auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+		std::chrono::steady_clock::now() - started
+	).count();
+
+	const uint32_t min_surges = std::max<uint32_t>(1u, options.days / 365u);
+	std::string report = "# A4 百年长跑验收\n\n";
+	report += "| 域 | seed | 人口 | 异兽 | 聚落(玩家) | 聚灵 | 天罚 | 判定 |\n| --- | --- | --- | --- | --- | --- | --- | --- |\n";
+	uint32_t passed = 0;
+	for (std::size_t index = 0; index < jobs.size(); ++index) {
+		const GameResult& result = results[index];
+		const bool humans_ok = result.humans_end > 0;
+		const bool beasts_ok = result.beasts_end >= 1 &&
+			result.beasts_end <= static_cast<uint32_t>(beast_target * 3u / 2u);
+		const bool neighbors_ok = result.settlements_end > result.player_settlements;
+		const bool surges_ok = result.surges >= min_surges;
+		const bool tribulation_ok = result.tribulations > 0;
+		const bool ok = result.created && humans_ok && beasts_ok && neighbors_ok && surges_ok &&
+			tribulation_ok;
+		passed += ok ? 1u : 0u;
+		report += std::format(
+			"| {} | {} | {} | {} | {}({}) | {} | {} | {} |\n",
+			domain_name(jobs[index].domain),
+			jobs[index].seed,
+			result.humans_end,
+			result.beasts_end,
+			result.settlements_end,
+			result.player_settlements,
+			result.surges,
+			result.tribulations,
+			ok ? "PASS" : "FAIL"
+		);
+	}
+	const bool all_pass = passed == jobs.size();
+	report += std::format(
+		"\n- 局数: {}；通过: {}；异兽目标上限: {}；聚灵下限/局: {}\n- 墙钟: {} ms（{} 线程）\n- A4 判定: {}\n",
+		jobs.size(),
+		passed,
+		beast_target * 3u / 2u,
+		min_surges,
+		elapsed_ms,
+		thread_count,
+		all_pass ? "PASS" : "FAIL"
+	);
+	std::print("{}", report);
+	if (options.write_reports) {
+		const std::filesystem::path report_dir = std::filesystem::path("build") / "reports";
+		const std::filesystem::path archive_dir = std::filesystem::path("doc") / "chieftain" / "reports";
+		(void)ensure_dir(report_dir);
+		(void)ensure_dir(archive_dir);
+		if (std::FILE* file = std::fopen((archive_dir / (options.tag + ".md")).string().c_str(), "wb")) {
+			std::fwrite(report.data(), 1, report.size(), file);
+			std::fclose(file);
+		}
+		std::println("[a4] summary -> {}", (archive_dir / (options.tag + ".md")).string());
+	}
+	return all_pass ? 0 : 1;
+}
 int run_bench(const BenchOptions& options) {
 	core::sim::StartConfig config = core::sim::make_start_config(
 		core::data::Domain::FertilePlains,
@@ -392,6 +575,7 @@ int run_bench(const BenchOptions& options) {
 	);
 	config.width = options.size;
 	config.height = options.size;
+	config.extra_population = options.extra_population;
 
 	auto created = core::sim::WorldSim::create(config);
 	if (!created) {

@@ -19,6 +19,7 @@ struct BotStats {
 	uint32_t buildings_queued = 0;
 	uint32_t vanguards_formed = 0;
 	uint32_t vanguards_settled = 0;
+	core::sim::CmdError last_vanguard_error{core::sim::CmdError::None};
 };
 
 class LeaderBot {

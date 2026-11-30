@@ -68,9 +68,13 @@ struct VanguardRules {
 	uint32_t cost_grain{200};
 	uint32_t cost_wood{100};
 	uint32_t cost_stone{50};
-	uint8_t default_supplies{20};                       // 随队口粮天数
-	PerMille encounter_chance_per_mille{150};           // 每移动日遭遇概率
+	// P1.9/Q20：20 → 40 天。大泽/水路绕行时常在原 20 天口粮内走不到目标，
+	// 先遣队会整队饿死；40 天覆盖 128² 地图上 16 格内目标的最坏绕行。
+	uint8_t default_supplies{40};                       // 随队口粮天数
+	PerMille encounter_chance_per_mille{100};           // 每移动日遭遇概率（P1.9：150 → 100）
 	PerMille members_lost_on_encounter_per_mille{300};  // 战败时成员损失比例
+	// P1.9：拥有独木舟（DugoutCanoe）后先遣队可涉水行军（大泽/水网地图必需）。
+	bool water_travel{false};
 };
 
 struct VanguardPool {

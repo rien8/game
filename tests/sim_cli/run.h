@@ -3,6 +3,7 @@
 // sim_cli 平衡验证子命令 (P1.8 / P1.9): run / matrix / bench / idle.
 
 #include "data/defs_common.h"
+#include "sim/balance.h"
 #include "sim/start_config.h"
 
 #include <cstdint>
@@ -19,6 +20,7 @@ struct RunOptions {
 	core::data::Difficulty difficulty = core::data::Difficulty::Standard;
 	bool bot = true;
 	bool verbose = false;
+	core::sim::BalanceTuning tuning{};
 };
 
 struct MatrixOptions {
@@ -27,11 +29,21 @@ struct MatrixOptions {
 	uint32_t days = 30;
 	bool bot = true;
 	bool write_reports = true;
+	core::sim::BalanceTuning tuning{};
 	std::string tag = "matrix";
+};
+
+struct A4Options {
+	uint32_t seeds = 8;
+	uint32_t size = 192;
+	uint32_t days = 36000;
+	bool write_reports = true;
+	std::string tag = "a4";
 };
 
 struct BenchOptions {
 	uint32_t size = 192;
+	uint16_t extra_population = 0; // A7：额外注入族人（把总人口拉到 ~1500）
 	uint32_t ticks = 360;
 	uint32_t repeats = 3;
 };
@@ -41,6 +53,9 @@ struct BenchOptions {
 
 // 5 域 × 4 规模 × 3 难度 × seeds 的矩阵跑分（A1/A2/A3 数据来源）。
 [[nodiscard]] int run_matrix(const MatrixOptions& options);
+
+// A4：100 年长跑验收（5 域 × seeds，标准难度，192²）。
+[[nodiscard]] int run_a4(const A4Options& options);
 
 // 性能基准：release 下 ms/tick（A7）。
 [[nodiscard]] int run_bench(const BenchOptions& options);

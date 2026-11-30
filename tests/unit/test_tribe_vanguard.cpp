@@ -286,7 +286,7 @@ TEST_CASE(tribe_vanguard, form_success_deducts_population_and_resources) {
 	ASSERT_TRUE(vanguard.members[2] == humans[2]);
 	ASSERT_TRUE(vanguard.pos == origin.center);
 	ASSERT_TRUE(vanguard.target == target);
-	ASSERT_EQ(vanguard.supplies_days, 20); // default_supplies
+	ASSERT_EQ(vanguard.supplies_days, 40); // P1.9/Q20：20 → 40 // default_supplies
 	ASSERT_EQ(vanguard.travel_days, 0);
 	ASSERT_EQ(vanguard.days_since_encounter, 0);
 	ASSERT_FALSE(vanguard.arrived);
@@ -377,20 +377,20 @@ TEST_CASE(tribe_vanguard, step_moves_along_axes_and_arrives) {
 		ASSERT_FALSE(result.arrived);
 		ASSERT_FALSE(result.encounter.occurred);
 		ASSERT_TRUE(pool.vanguards[0].pos == (TilePos{.x = 5 + day, .y = 5}));
-		ASSERT_EQ(pool.vanguards[0].supplies_days, static_cast<uint8_t>(20 - day));
+		ASSERT_EQ(pool.vanguards[0].supplies_days, static_cast<uint8_t>(40 - day));
 		ASSERT_EQ(pool.vanguards[0].travel_days, static_cast<uint16_t>(day));
 	}
 	const VanguardStepResult arrival = step_vanguard(pool, *formed, map, layout, rng, rules);
 	ASSERT_TRUE(arrival.arrived);
 	ASSERT_TRUE(pool.vanguards[0].arrived);
 	ASSERT_TRUE(pool.vanguards[0].pos == (TilePos{.x = 9, .y = 5}));
-	ASSERT_EQ(pool.vanguards[0].supplies_days, 16);
+	ASSERT_EQ(pool.vanguards[0].supplies_days, 36);
 	ASSERT_EQ(pool.vanguards[0].travel_days, 4);
 
 	// 已抵达：原地不耗粮。
 	const VanguardStepResult idle = step_vanguard(pool, *formed, map, layout, rng, rules);
 	ASSERT_TRUE(idle.arrived);
-	ASSERT_EQ(pool.vanguards[0].supplies_days, 16);
+	ASSERT_EQ(pool.vanguards[0].supplies_days, 36);
 	ASSERT_EQ(pool.vanguards[0].travel_days, 4);
 
 	// 未知 id 返回全零结果（不崩溃）。
@@ -422,7 +422,7 @@ TEST_CASE(tribe_vanguard, step_detours_around_water_and_waits_when_blocked) {
 	core::Rng rng = core::Rng::from_stream(11, core::RngStream::Tribe);
 	(void)step_vanguard(pool, *formed, map, layout, rng, rules);
 	ASSERT_TRUE(pool.vanguards[0].pos == (TilePos{.x = 5, .y = 6}));
-	ASSERT_EQ(pool.vanguards[0].supplies_days, 19);
+	ASSERT_EQ(pool.vanguards[0].supplies_days, 39);
 
 	// 两轴都被水挡住 → 原地等待一天，口粮照常 -1。
 	VanguardPool blocked_pool{};
@@ -440,7 +440,7 @@ TEST_CASE(tribe_vanguard, step_detours_around_water_and_waits_when_blocked) {
 	set_water(map, 10, 11);
 	(void)step_vanguard(blocked_pool, *blocked, map, layout, rng, rules);
 	ASSERT_TRUE(blocked_pool.vanguards[0].pos == (TilePos{.x = 10, .y = 10}));
-	ASSERT_EQ(blocked_pool.vanguards[0].supplies_days, 19);
+	ASSERT_EQ(blocked_pool.vanguards[0].supplies_days, 39);
 	ASSERT_EQ(blocked_pool.vanguards[0].travel_days, 1);
 }
 
@@ -456,13 +456,13 @@ TEST_CASE(tribe_vanguard, supplies_exhaustion_kills_party) {
 	give_resources(origin, 500, 300, 200);
 	const std::vector<HumanId> humans = make_humans(20);
 	const auto formed =
-		form_vanguard(pool, origin, tribe, std::span(humans).first(3), TilePos{.x = 5, .y = 30});
+		form_vanguard(pool, origin, tribe, std::span(humans).first(3), TilePos{.x = 5, .y = 55});
 	ASSERT_OK(formed);
 
 	VanguardRules rules{};
 	rules.encounter_chance_per_mille = 0;
 	core::Rng rng = core::Rng::from_stream(13, core::RngStream::Tribe);
-	for (int day = 0; day < 20; ++day) {
+	for (int day = 0; day < 40; ++day) {
 		const VanguardStepResult result = step_vanguard(pool, *formed, map, layout, rng, rules);
 		ASSERT_FALSE(result.arrived);
 		ASSERT_FALSE(result.encounter.occurred);
@@ -582,7 +582,7 @@ TEST_CASE(tribe_vanguard, settle_creates_new_settlement) {
 	ASSERT_TRUE(stock_is_zero(founded.stock));
 	// 幸存成员直接落到岗位上。
 	ASSERT_EQ(founded.jobs.size(), 3u);
-	ASSERT_EQ(settlement_capacity(founded), 12);
+	ASSERT_EQ(settlement_capacity(founded), 16); // P1.9：BASE_CAMP_CAPACITY 4 → 8
 
 	// 重复定居 → AlreadyExists。
 	const auto twice = settle_vanguard(pool, *formed, settlements, tribe);

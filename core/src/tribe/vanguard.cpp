@@ -66,7 +66,8 @@ using core::data::Tech;
 [[nodiscard]] bool tile_walkable(
 	const WorldMap& map,
 	const DomainLayout& layout,
-	TilePos pos
+	TilePos pos,
+	bool water_travel
 ) noexcept {
 	if (pos.x < 0 || pos.y < 0) {
 		return false;
@@ -77,7 +78,8 @@ using core::data::Tech;
 	if (layout.valid() && !layout.in_bounds(pos)) {
 		return false;
 	}
-	return map.tile_at(pos.x, pos.y).biome != core::world::Biome::Water;
+	// P1.9：拥有独木舟后先遣队可涉水（大泽域的水网/岛屿地图必需）。
+	return water_travel || map.tile_at(pos.x, pos.y).biome != core::world::Biome::Water;
 }
 
 [[nodiscard]] constexpr int32_t axis_direction(int32_t remaining) noexcept {
@@ -259,14 +261,14 @@ VanguardStepResult step_vanguard(
 	bool moved = false;
 	if (dx != 0) {
 		const TilePos candidate{.x = vanguard->pos.x + axis_direction(dx), .y = vanguard->pos.y};
-		if (tile_walkable(map, layout, candidate)) {
+		if (tile_walkable(map, layout, candidate, rules.water_travel)) {
 			vanguard->pos = candidate;
 			moved = true;
 		}
 	}
 	if (!moved && dy != 0) {
 		const TilePos candidate{.x = vanguard->pos.x, .y = vanguard->pos.y + axis_direction(dy)};
-		if (tile_walkable(map, layout, candidate)) {
+		if (tile_walkable(map, layout, candidate, rules.water_travel)) {
 			vanguard->pos = candidate;
 			moved = true;
 		}

@@ -227,7 +227,7 @@ struct DumpOptions {
 
 int main(int argc, char** argv) {
 	if (argc < 2) {
-		std::println(stderr, "usage: sim_cli <version|dump-tiles|data_check|world_check|world_dump|run|matrix|idle|bench> [options]");
+		std::println(stderr, "usage: sim_cli <version|dump-tiles|data_check|world_check|world_dump|run|matrix|idle|bench|a4> [options]");
 		return 2;
 	}
 	const std::string_view command{argv[1]};
@@ -294,6 +294,18 @@ int main(int argc, char** argv) {
 				options.scale = static_cast<core::data::Scale>(parsed);
 			} else if (parse_arg(option, "--difficulty", value) && parse_uint(value, parsed) && parsed <= 2) {
 				options.difficulty = static_cast<core::data::Difficulty>(parsed);
+			} else if (parse_arg(option, "--set", value)) {
+				const std::size_t eq = value.find('=');
+				if (eq == std::string_view::npos) {
+					std::println(stderr, "[run] --set expects key=value; keys: {}", core::sim::balance_keys_help());
+					return 2;
+				}
+				uint64_t tuned = 0;
+				if (!parse_uint(value.substr(eq + 1), tuned) ||
+					!core::sim::apply_tuning_key(options.tuning, value.substr(0, eq), static_cast<int64_t>(tuned))) {
+					std::println(stderr, "[run] bad --set value '{}'; keys: {}", value, core::sim::balance_keys_help());
+					return 2;
+				}
 			} else if (option == "--no-bot") {
 				options.bot = false;
 			} else if (option == "--verbose") {
@@ -319,6 +331,18 @@ int main(int argc, char** argv) {
 				options.size = static_cast<uint32_t>(parsed);
 			} else if (parse_arg(option, "--days", value) && parse_uint(value, parsed) && parsed > 0 && parsed <= 365000) {
 				options.days = static_cast<uint32_t>(parsed);
+			} else if (parse_arg(option, "--set", value)) {
+				const std::size_t eq = value.find('=');
+				if (eq == std::string_view::npos) {
+					std::println(stderr, "[matrix] --set expects key=value; keys: {}", core::sim::balance_keys_help());
+					return 2;
+				}
+				uint64_t tuned = 0;
+				if (!parse_uint(value.substr(eq + 1), tuned) ||
+					!core::sim::apply_tuning_key(options.tuning, value.substr(0, eq), static_cast<int64_t>(tuned))) {
+					std::println(stderr, "[matrix] bad --set value '{}'; keys: {}", value, core::sim::balance_keys_help());
+					return 2;
+				}
 			} else if (parse_arg(option, "--tag", value)) {
 				options.tag = std::string{value};
 			} else {
@@ -328,7 +352,27 @@ int main(int argc, char** argv) {
 		}
 		return command == "idle" ? cli::run_idle(options) : cli::run_matrix(options);
 	}
-	if (command == "bench") {
+	if (command == "a4") {
+		cli::A4Options options{};
+		for (int i = 2; i < argc; ++i) {
+			const std::string_view option{argv[i]};
+			std::string_view value;
+			uint64_t parsed = 0;
+			if (parse_arg(option, "--seeds", value) && parse_uint(value, parsed) && parsed >= 1 && parsed <= 32) {
+				options.seeds = static_cast<uint32_t>(parsed);
+			} else if (parse_arg(option, "--size", value) && parse_uint(value, parsed) && parsed >= 64 && parsed <= 512) {
+				options.size = static_cast<uint32_t>(parsed);
+			} else if (parse_arg(option, "--days", value) && parse_uint(value, parsed) && parsed > 0 && parsed <= 365000) {
+				options.days = static_cast<uint32_t>(parsed);
+			} else if (parse_arg(option, "--tag", value)) {
+				options.tag = std::string{value};
+			} else {
+				std::println(stderr, "[a4] bad argument '{}'", option);
+				return 2;
+			}
+		}
+		return cli::run_a4(options);
+	}	if (command == "bench") {
 		cli::BenchOptions options{};
 		for (int i = 2; i < argc; ++i) {
 			const std::string_view option{argv[i]};
@@ -336,6 +380,8 @@ int main(int argc, char** argv) {
 			uint64_t parsed = 0;
 			if (parse_arg(option, "--size", value) && parse_uint(value, parsed) && parsed >= 64 && parsed <= 512) {
 				options.size = static_cast<uint32_t>(parsed);
+			} else if (parse_arg(option, "--humans", value) && parse_uint(value, parsed) && parsed <= 2500) {
+				options.extra_population = static_cast<uint16_t>(parsed);
 			} else if (parse_arg(option, "--ticks", value) && parse_uint(value, parsed) && parsed >= 10 && parsed <= 100000) {
 				options.ticks = static_cast<uint32_t>(parsed);
 			} else if (parse_arg(option, "--repeats", value) && parse_uint(value, parsed) && parsed >= 1 && parsed <= 20) {
@@ -361,6 +407,6 @@ int main(int argc, char** argv) {
 		return cli::run_data_check(dump_catalog);
 	}
 	std::println(stderr, "unknown command '{}'", command);
-	std::println(stderr, "usage: sim_cli <version|dump-tiles|data_check|world_check|world_dump|run|matrix|idle|bench> [options]");
+	std::println(stderr, "usage: sim_cli <version|dump-tiles|data_check|world_check|world_dump|run|matrix|idle|bench|a4> [options]");
 	return 2;
 }

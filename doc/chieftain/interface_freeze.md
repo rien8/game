@@ -48,8 +48,19 @@ core/include/data/
 
 ## 冻结点 ② — P1.3 出口（agent）
 
-待登记。
+- `core/include/agent/attributes.h`（Attr/Attrs/派生数值）、`equipment.h`、`intent.h`、
+  `human.h`、`beast.h`、`utility_ai.h`、`beast_ecology.h` 结构定型。
+- P1.9 只改数值（出生率、饥荒致死、兽袭权重），未改结构。
 
 ## 冻结点 ③ — P1.7 出口（sim）
 
-待登记。
+- `core/include/sim/{world_sim,commands,events,snapshot,start_config,combat_resolver}.h`
+  结构定型：13 条指令、7 步 tick、SoA 快照、`StartConfig` 字段。
+- P1.9 增补（只增不改）：
+  - `StartConfig::tuning`（`sim/balance.h`，14 个平衡参数）
+  - `StartConfig::extra_population`（A7 基准注入，正常开局恒 0）
+  - `tribe::VanguardRules::water_travel`（独木舟涉水，默认 false）
+- **平衡基线 v2（数值改动，结构未动）**：采石场造价、猎人营地粮产、`FORAGE` 6000、
+  `BIRTH_PER_MILLE_PER_PERSON` 3、`STARVATION_DEATH_PER_MILLE` 6、`BASE_CAMP_CAPACITY` 8、
+  `RAID_ENEMY_POWER_PER_BEAST` 42、守卫/建筑减伤、先遣队口粮 40 天、天罚阈值 68。
+  详见 `balance_report.md` §1；任何回退都会让 A2/A3/A4 失败。

@@ -244,7 +244,7 @@ TEST_CASE(tribe_settlement, starter_kit_is_applied) {
 	ASSERT_EQ(stock_amount(settlement.stock, data::ResourceKind::Ore), 0);
 
 	ASSERT_EQ(settlement_housing(settlement), 8);       // 2 茅草屋 ×4
-	ASSERT_EQ(settlement_capacity(settlement), 12);     // 8 + 营地容量 4
+	ASSERT_EQ(settlement_capacity(settlement), 16); // P1.9：BASE_CAMP_CAPACITY 4 → 8     // 8 + 营地容量 4
 	ASSERT_EQ(settlement_prestige_per_day(settlement), 2); // 图腾柱 +2/天
 
 	// 重复应用被拒绝。
@@ -259,7 +259,7 @@ TEST_CASE(tribe_settlement, starter_kit_is_applied) {
 	ASSERT_EQ(stock_amount(exiles.stock, data::ResourceKind::Grain), 40);
 	ASSERT_EQ(stock_amount(exiles.stock, data::ResourceKind::Wood), 30);
 	ASSERT_EQ(settlement_housing(exiles), 0);
-	ASSERT_EQ(settlement_capacity(exiles), 4);
+	ASSERT_EQ(settlement_capacity(exiles), 8); // P1.9：基础营地容量 4 → 8
 	// 无建筑包也靠库存非空识别重复应用，防止资源二次发放。
 	const auto exiles_twice = apply_starter_kit(exiles, data::StarterKitId::ExilesFirepit);
 	ASSERT_FALSE(exiles_twice.has_value());

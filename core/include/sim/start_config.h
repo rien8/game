@@ -8,6 +8,7 @@
 #include "data/difficulty_defs.h"
 #include "data/domain_defs.h"
 #include "data/scale_defs.h"
+#include "sim/balance.h"
 
 #include <array>
 #include <cstdint>
@@ -33,6 +34,12 @@ struct StartConfig {
 	uint16_t population{12}; // 必须落在 scale 的 pop_min..pop_max 内
 
 	core::data::Difficulty difficulty{core::data::Difficulty::Standard};
+
+	// P1.9: CLI key=value 覆盖平衡参数（见 sim/balance.h）。
+	BalanceTuning tuning{};
+	// A7 基准专用：在出生人口之外再注入额外族人（0 = 关闭；上限 2500）。
+	// 只用于性能基准，正常开局必须为 0。
+	uint16_t extra_population{0};
 
 	std::array<FateSpend, MAX_FATE_SPENDS> fate_spends{};
 	uint8_t fate_spend_count{0};

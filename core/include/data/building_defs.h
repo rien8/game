@@ -258,8 +258,9 @@ inline constexpr std::array<BuildingDef, static_cast<std::size_t>(Building::Coun
 		.id = Building::Quarry,
 		.tier = 1,
 		.cost_grain = 0,
-		.cost_wood = 25,
-		.cost_stone = 20,
+		// P1.9 石料 bootstrap：采石场本身不消耗石料，否则初始包 10 石被伐木场吃光后永久死锁。
+		.cost_wood = 30,
+		.cost_stone = 0,
 		.cost_ore = 0,
 		.build_days = 2,
 		.worker_slots = 2,
@@ -285,7 +286,7 @@ inline constexpr std::array<BuildingDef, static_cast<std::size_t>(Building::Coun
 		.build_days = 2,
 		.worker_slots = 2,
 		.housing = 0,
-		.grain_per_day = 2,
+		.grain_per_day = 3, // P1.9：2 -> 3，让猎人营地在食物经济里能真正撑起人口
 		.wood_per_day = 0,
 		.stone_per_day = 0,
 		.ore_per_day = 0,

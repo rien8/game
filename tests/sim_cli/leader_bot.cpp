@@ -51,17 +51,21 @@ using core::tribe::has_tech;
 [[nodiscard]] const std::array<core::data::Building, 6>& build_priority(core::data::Domain domain) noexcept {
 	using core::data::Building;
 	static const std::array<std::array<Building, 6>, 5> PRIORITIES = {{
-		{{Building::WoodenPalisade, Building::ThatchHut, Building::Farmland, Building::Granary,
-		  Building::Quarry, Building::WoodenPalisade}},
-		{{Building::WoodenPalisade, Building::ThatchHut, Building::Quarry, Building::Watchtower,
-		  Building::Farmland, Building::ThatchHut}},
-		{{Building::ThatchHut, Building::WoodenPalisade, Building::Granary, Building::SpiritArrayNode,
-		  Building::Farmland, Building::ThatchHut}},
-		{{Building::ThatchHut, Building::SpiritArrayNode, Building::SpiritField, Building::WoodenPalisade,
-		  Building::ThatchHut, Building::Granary}},
-		{{Building::WoodenPalisade, Building::ThatchHut, Building::PrimitiveWorkshop, Building::Quarry,
-		  Building::ThatchHut, Building::Farmland}},
-	}};
+		// 沃野平原：木石经济 -> 食物 -> 农田 -> 住房 -> 木栅
+		{{Building::LumberCamp, Building::Quarry, Building::HunterCamp, Building::Farmland,
+		  Building::ThatchHut, Building::WoodenPalisade}},
+		// 苍莽山林
+		{{Building::LumberCamp, Building::Quarry, Building::HunterCamp, Building::ThatchHut,
+		  Building::WoodenPalisade, Building::Watchtower}},
+		// 天堑大泽
+		{{Building::LumberCamp, Building::Quarry, Building::WoodenPalisade, Building::HunterCamp,
+		  Building::ThatchHut, Building::Watchtower}},
+		// 先天灵脉：灵田是食物的关键
+		{{Building::LumberCamp, Building::Quarry, Building::HunterCamp, Building::ThatchHut,
+		  Building::SpiritField, Building::SpiritArrayNode}},
+		// 荒原瘴渊：食物最紧缺，猎人营地优先
+		{{Building::LumberCamp, Building::Quarry, Building::HunterCamp, Building::ThatchHut,
+		  Building::WoodenPalisade, Building::PrimitiveWorkshop}},	}};
 	return PRIORITIES[static_cast<std::size_t>(domain)];
 }
 
@@ -82,10 +86,10 @@ using core::tribe::has_tech;
 	// {采集, 生产, 科研, 守卫, 狩猎}
 	switch (domain) {
 		case core::data::Domain::FertilePlains: return {30, 30, 15, 10, 15};
-		case core::data::Domain::VerdantForest: return {25, 25, 15, 10, 25};
-		case core::data::Domain::GreatMarsh: return {30, 25, 15, 10, 20};
-		case core::data::Domain::SpiritVein: return {20, 20, 30, 10, 20};
-		case core::data::Domain::BlightWaste: return {20, 35, 10, 15, 20};
+		case core::data::Domain::VerdantForest: return {30, 25, 15, 10, 20};
+		case core::data::Domain::GreatMarsh: return {30, 20, 10, 20, 20};
+		case core::data::Domain::SpiritVein: return {32, 23, 20, 10, 15};
+		case core::data::Domain::BlightWaste: return {33, 25, 10, 12, 20};
 		default: return {20, 30, 20, 20, 10};
 	}
 }
@@ -161,6 +165,54 @@ using core::tribe::has_tech;
 	}
 	return false;
 }
+// 同类建筑已建 + 在造的数量（AI 需要多座猎人营地/茅草屋来支撑人口增长）。
+[[nodiscard]] uint8_t count_building(const core::tribe::Settlement& settlement, core::data::Building building) noexcept {
+	uint8_t total = 0;
+	for (const core::tribe::TileImprovement& improvement : settlement.improvements) {
+		if (improvement.kind == building) {
+			++total;
+		}
+	}
+	for (const core::tribe::BuildOrder& order : settlement.build_queue) {
+		if (order.building == building && !order.completed) {
+			++total;
+		}
+	}
+	return total;
+}
+
+// 每类建筑的复制上限（食物/住房要能随人口扩张）。
+[[nodiscard]] uint8_t building_copy_cap(core::data::Building building) noexcept {
+	using core::data::Building;
+	switch (building) {
+		case Building::HunterCamp: return 5;
+		case Building::ThatchHut: return 8;
+		case Building::LumberCamp: return 2;
+		case Building::Quarry: return 2;
+		case Building::Farmland: return 3;
+		case Building::SpiritField: return 3;
+		default: return 1;
+	}
+}
+// 科技前置解析：若目标科技的前置未点亮，先研究前置（一层足够：T1 无前置）。
+[[nodiscard]] core::data::Tech resolve_prerequisite(
+	const core::tribe::Tribe& tribe,
+	core::data::Tech tech
+) noexcept {
+	for (const core::data::TechDef& def : core::data::TECH_DEFS) {
+		if (def.id != tech) {
+			continue;
+		}
+		for (std::size_t index = 0; index < core::data::TECH_DEFS.size(); ++index) {
+			const uint64_t bit = 1ull << index;
+			if ((def.prereq_mask & bit) != 0 && !has_tech(tribe, core::data::TECH_DEFS[index].id)) {
+				return core::data::TECH_DEFS[index].id;
+			}
+		}
+		break;
+	}
+	return tech;
+}
 } // namespace
 
 LeaderBot::LeaderBot(core::data::Domain domain) noexcept : m_domain(domain) {}
@@ -207,7 +259,7 @@ void LeaderBot::choose_research(core::sim::WorldSim& sim) noexcept {
 		if (has_tech(tribe, tech)) {
 			continue;
 		}
-		if (submit(sim, SetResearchCmd{.tech = tech})) {
+		if (submit(sim, SetResearchCmd{.tech = resolve_prerequisite(tribe, tech)})) {
 			m_tech_priority_index = static_cast<uint8_t>((index + 1) % priority.size());
 			++m_stats.research_started;
 			return;
@@ -218,7 +270,7 @@ void LeaderBot::choose_research(core::sim::WorldSim& sim) noexcept {
 		if (has_tech(tribe, def.id)) {
 			continue;
 		}
-		if (submit(sim, SetResearchCmd{.tech = def.id})) {
+		if (submit(sim, SetResearchCmd{.tech = resolve_prerequisite(tribe, def.id)})) {
 			++m_stats.research_started;
 			return;
 		}
@@ -231,14 +283,22 @@ void LeaderBot::try_build(core::sim::WorldSim& sim, uint32_t day) noexcept {
 		return;
 	}
 	m_last_build_day = day;
+	// P1.9：只有人口达标（>=15，能组建先遣队）后才暂停建造攒资源；
+	// 人口不足时继续造住房/食物，否则小型氏族会永远卡在 14 人。
+	const core::tribe::Settlement* saving_capital = player_capital(sim);
+	if (day >= 70 && player_settlement_count(sim) < 2 && saving_capital != nullptr &&
+		saving_capital->population >= 15) {
+		return;
+	}
 	const core::tribe::Settlement* capital = player_capital(sim);
 	if (capital == nullptr || capital->build_queue.size() >= 2) {
 		return;
 	}
 	const auto& priority = build_priority(m_domain);
 	for (std::size_t offset = 0; offset < priority.size(); ++offset) {
-		const core::data::Building building = priority[(m_last_build_day / 2 + offset) % priority.size()];
-		if (settlement_has_building(*capital, building)) {
+		// 固定优先级顺序（不再轮转）：先伐木场把木料经济跑起来，再谈其它。
+		const core::data::Building building = priority[offset % priority.size()];
+		if (count_building(*capital, building) >= building_copy_cap(building)) {
 			continue;
 		}
 		if (submit(sim, QueueBuildCmd{.settlement = capital->id, .building = building})) {
@@ -291,8 +351,11 @@ void LeaderBot::try_vanguard(core::sim::WorldSim& sim, uint32_t day) noexcept {
 		return;
 	}
 	form.member_count = count;
-	if (submit(sim, form)) {
+	const auto formed = sim.submit(form);
+	if (formed) {
 		++m_stats.vanguards_formed;
+	} else {
+		m_stats.last_vanguard_error = formed.error();
 	}
 
 	// 已抵达的先遣队立即定居。

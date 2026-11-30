@@ -79,6 +79,14 @@ Invoke-GateStep 'G2 style checks' {
 	pwsh -NoProfile -File scripts\check-style.ps1
 }
 
+# --- G4: A9 无启迪 + 确定性单测（P1.9 起纳入快速门禁）------------------------
+Invoke-GateStep 'G4a A9 no-inspiration static check' {
+	pwsh -NoProfile -File scripts/check-a9.ps1
+}
+Invoke-GateStep 'G4b determinism unit tests (A6)' {
+	& .\build\bin\unit_tests.exe --filter=sim_world
+	if ($LASTEXITCODE -ne 0) { throw "determinism tests failed" }
+}
 # --- G3: data layer ---------------------------------------------------------
 Invoke-GateStep 'G3 data_check' {
 	& .\build\bin\sim_cli.exe data_check
@@ -86,6 +94,15 @@ Invoke-GateStep 'G3 data_check' {
 
 # --- world matrix + golden --------------------------------------------------
 if ($Full) {
+	Invoke-GateStep 'G5a A4 hundred-year acceptance (5 domains x 4 seeds, 192x192)' {
+		& .\build\bin\sim_cli.exe a4 --seeds=4 --size=192 --tag=gate_a4
+		if ($LASTEXITCODE -ne 0) { throw "A4 failed" }
+	}
+	Invoke-GateStep 'G5b A7 performance bench (1500 humans, 192x192)' {
+		$log = (& .\build\bin\sim_cli.exe bench --size=192 --ticks=180 --repeats=2 --humans=1450) | Out-String
+		Write-Host $log.Trim()
+		if ($LASTEXITCODE -ne 0) { throw "bench failed" }
+	}
 	Invoke-GateStep 'world_check 5 domains x 32 seeds @192' {
 		& .\build\bin\sim_cli.exe world_check --seeds=32 --size=192
 	}
