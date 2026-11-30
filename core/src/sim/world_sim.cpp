@@ -39,6 +39,7 @@
 #include "data/tech_defs.h"
 #include "heaven/heaven_law.h"
 #include "heaven/heaven_types.h"
+#include "sim/battle_hook.h"
 #include "sim/combat_resolver.h"
 #include "sim/commands.h"
 #include "sim/events.h"
@@ -478,6 +479,8 @@ std::expected<WorldSim, core::Error> WorldSim::create(const StartConfig& config)
 	const data::DifficultyDef& difficulty = data::difficulty_def(config.difficulty);
 
 	WorldSim sim{};
+	// P2.8：StartConfig::tactical_battles（默认 false）随整体配置进入 m_config；
+	// false = P1.9 抽象结算快路径（A7 基准口径），true 才在围猎/兽袭里跑战棋核。
 	sim.m_config = config;
 
 	// 2) 六条子系统独立种子流（plan §2.2；同 seed 同序列）。
@@ -1231,6 +1234,23 @@ void WorldSim::step_individuals() noexcept {
 		settlement.population = static_cast<uint16_t>(settlement.population + 1);
 		m_humans.push_back(child);
 	}
+
+	// 4f) P2.8 战棋伤病恢复（仅 tactical_battles 路径）：战棋把倒地写成
+	//     「重伤 30 天」（battle_hook 回写 injury_days），这里按天递减；归零时恢复
+	//     健康并回满气血，避免战后 hp 只降不升。默认 false 时整段跳过，
+	//     A7 基准与 P1.9 基线的快路径完全不受影响。
+	if (m_config.tactical_battles) {
+		for (agent::Human& human : m_humans) {
+			if (!human.alive || human.injury_days == 0) {
+				continue;
+			}
+			--human.injury_days;
+			if (human.injury_days == 0) {
+				human.health = agent::HealthState::Healthy;
+				human.hp = agent::human_stats(human).max_hp;
+			}
+		}
+	}
 }
 
 // --- 5) 生态 ---------------------------------------------------------------
@@ -1556,6 +1576,60 @@ void WorldSim::resolve_raids() noexcept {
 		const uint8_t effective_casualties = static_cast<uint8_t>(
 			std::min<uint32_t>(effective_casualties_32, result.party_casualties)
 		);
+
+		// P2.8：玩家部落的聚落兽袭改走战棋核（守军 = 聚落战力前 8 活人；
+		// 异兽 = 本次兽潮生成的头兽 + 同批个体，最多 8 只）。抽象结算先算（消耗与
+		// 默认路径完全相同的一次 Loot 流抽取，且提供 Q18 减伤后的伤亡预算），
+		// 战棋负责过程 / 击杀 / 掉落 / 事件；单场永久死亡数按抽象伤亡预算封顶
+		// （战棋核还是 P2.6 hero-scale 数值，全量回写会打崩洪荒人口，见
+		// battle_hook.h HuntBridgeOptions 的平衡缺口说明）。AI 邻族仍走抽象结算。
+		if (m_config.tactical_battles) {
+			const tribe::Tribe* owner =
+				find_tribe_in(std::span<const tribe::Tribe>(m_tribes), settlement->owner);
+			if (owner != nullptr && owner->is_player) {
+				std::array<core::BeastId, 8> raid_targets{};
+				uint8_t raid_target_count = 0;
+				for (const agent::Beast& beast : m_beasts.beasts) {
+					if (!beast.alive || beast.id.raw() < raid.leader.raw()) {
+						continue;
+					}
+					if (raid.spawned > 0 &&
+						beast.id.raw() >=
+							raid.leader.raw() + static_cast<uint32_t>(raid.spawned)) {
+						continue;
+					}
+					if (raid_target_count >= raid_targets.size()) {
+						break;
+					}
+					raid_targets[raid_target_count] = beast.id;
+					++raid_target_count;
+				}
+				const HuntBridgeResult bridged = run_hunt_battle(
+					*this,
+					settlement->id,
+					std::span<const core::BeastId>{raid_targets.data(), raid_target_count},
+					input.seed,
+					HuntBridgeOptions{.permadeath_cap = effective_casualties}
+				);
+				if (bridged.resolved) {
+					// 残余兽潮溃散：与抽象路径同样的防累积清理（不计击杀、不给掉落）。
+					for (agent::Beast& beast : m_beasts.beasts) {
+						if (!beast.alive || beast.id.raw() < raid.leader.raw()) {
+							continue;
+						}
+						if (raid.spawned > 0 &&
+							beast.id.raw() >=
+								raid.leader.raw() + static_cast<uint32_t>(raid.spawned)) {
+							continue;
+						}
+						beast.alive = false;
+						beast.hp = 0;
+					}
+					continue; // 本场兽袭已由战棋结算（CombatResolved/HuntResolved 已发）
+				}
+				// 战棋失败（无人可战 / 目标全灭 / 建场异常）→ 退回下面的抽象回写。
+			}
+		}
 		uint32_t human_deaths = 0;
 		for (uint8_t index = 0; index < effective_casualties; ++index) {
 			const AbstractCasualty& casualty = result.casualties[index];
@@ -1976,6 +2050,23 @@ std::expected<CommandAck, CmdError> WorldSim::apply_command(const Command& comma
 					}
 					input.party_power[index] =
 						agent::human_stats(*human).power / HUNT_DEFENDER_POWER_DIVISOR;
+				}
+				// P2.8：tactical_battles 开启时用战棋核打「聚落猎队 vs 目标异兽」，
+				// 战果（hp/伤病/死亡/掉落/事件）由 battle_hook 回写；建场/配队失败
+				// 才退回下面的抽象结算。默认 false 时永远走抽象结算（A7 快路径）。
+				if (m_config.tactical_battles) {
+					const std::array<core::BeastId, 1> hunt_targets{concrete.target};
+					const uint64_t bridge_seed = m_rng_loot.next_u64();
+					const HuntBridgeResult bridged = run_hunt_battle(
+						*this,
+						concrete.origin,
+						std::span<const core::BeastId>{hunt_targets},
+						bridge_seed
+					);
+					if (bridged.resolved) {
+						return accept(EntityRef::beast(concrete.target));
+					}
+					// 退回抽象结算：目标可能已被战棋打残？——bridge 失败时无任何写回。
 				}
 				input.party_count = concrete.member_count;
 				input.enemy_power = static_cast<int32_t>(
@@ -2469,5 +2560,67 @@ uint64_t WorldSim::state_hash() const noexcept {
 	hasher.u64(m_deaths);
 	return hasher.digest();
 }
+
+// --- P2.8 私有访问辅助（battle_hook 的冻结头 workaround） --------------------
+//
+// world_sim.h 是冻结契约（不能加成员 / 友元），而战棋桥接需要写回个体 / 聚落 /
+// 部落 / 事件日志。公开 getter 只给 span<const T> / const& 视图，但底层对象本身
+// 不是 const 成员（视图的 const 不是对象的 const），因此这里把视图转成可写视图：
+// 只去掉 span 元素指针的 const，不改变对象 const 性，属于合法用法
+// （tests/unit/test_sim_world.cpp 里也用同一手法注入测试资源）。
+namespace detail {
+
+std::span<agent::Human> mutable_humans(WorldSim& sim) noexcept {
+	const std::span<const agent::Human> view = sim.humans();
+	return std::span<agent::Human>{
+		const_cast<agent::Human*>(view.data()),
+		view.size(),
+	};
+}
+
+std::span<agent::Beast> mutable_beasts(WorldSim& sim) noexcept {
+	const std::span<const agent::Beast> view = sim.beasts();
+	return std::span<agent::Beast>{
+		const_cast<agent::Beast*>(view.data()),
+		view.size(),
+	};
+}
+
+std::span<tribe::Settlement> mutable_settlements(WorldSim& sim) noexcept {
+	const std::span<const tribe::Settlement> view = sim.settlements();
+	return std::span<tribe::Settlement>{
+		const_cast<tribe::Settlement*>(view.data()),
+		view.size(),
+	};
+}
+
+tribe::Tribe* mutable_tribe(WorldSim& sim, TribeId id) noexcept {
+	if (!id.valid()) {
+		return nullptr;
+	}
+	const std::span<const tribe::Tribe> view = sim.tribes();
+	for (std::size_t index = 0; index < view.size(); ++index) {
+		if (view[index].id == id) {
+			return const_cast<tribe::Tribe*>(&view[index]);
+		}
+	}
+	return nullptr;
+}
+
+void emit_event(
+	WorldSim& sim,
+	EventKind kind,
+	EntityRef primary,
+	TilePos pos,
+	TribeId tribe_id,
+	SettlementId settlement_id,
+	int32_t value,
+	int32_t aux
+) noexcept {
+	EventLog& log = const_cast<EventLog&>(sim.events());
+	push_event(log, kind, sim.tick(), primary, pos, tribe_id, settlement_id, value, aux);
+}
+
+} // namespace detail
 
 } // namespace core::sim

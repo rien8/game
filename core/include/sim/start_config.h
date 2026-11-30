@@ -43,6 +43,11 @@ struct StartConfig {
 
 	std::array<FateSpend, MAX_FATE_SPENDS> fate_spends{};
 	uint8_t fate_spend_count{0};
+
+	// P2.8：战棋核自动战斗开关（默认 false = P1.9 抽象结算快路径，A7 基准口径）。
+	// true 时玩家聚落的围猎与兽袭改走 tactics::run_hunt（AI vs AI）并回写世界；
+	// AI 邻族兽袭仍走抽象结算（性能）。
+	bool tactical_battles{false};
 };
 
 struct StartConfigValidation {

@@ -20,6 +20,7 @@ struct RunOptions {
 	core::data::Difficulty difficulty = core::data::Difficulty::Standard;
 	bool bot = true;
 	bool verbose = false;
+	bool tactical_battles = false; // P2.8：--tactics，玩家围猎/兽袭走战棋核
 	core::sim::BalanceTuning tuning{};
 };
 
@@ -29,6 +30,7 @@ struct MatrixOptions {
 	uint32_t days = 30;
 	bool bot = true;
 	bool write_reports = true;
+	bool tactical_battles = false; // P2.8：--tactics
 	core::sim::BalanceTuning tuning{};
 	std::string tag = "matrix";
 };
@@ -38,6 +40,7 @@ struct A4Options {
 	uint32_t size = 192;
 	uint32_t days = 36000;
 	bool write_reports = true;
+	bool tactical_battles = false; // P2.8：--tactics
 	std::string tag = "a4";
 };
 

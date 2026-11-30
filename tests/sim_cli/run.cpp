@@ -90,6 +90,7 @@ void accumulate_events(const core::sim::WorldSim& sim, GameResult& result) noexc
 	config.population = core::data::scale_def(options.scale).pop_max;
 	config.difficulty = options.difficulty;
 	config.tuning = options.tuning;
+	config.tactical_battles = options.tactical_battles;
 	config.width = options.size;
 	config.height = options.size;
 
@@ -287,6 +288,7 @@ int run_matrix(const MatrixOptions& options) {
 			run_options.scale = job.scale;
 			run_options.difficulty = job.difficulty;
 			run_options.bot = options.bot;
+			run_options.tactical_battles = options.tactical_battles;
 			run_options.tuning = options.tuning;
 			results[index] = simulate(run_options);
 		}
@@ -498,6 +500,7 @@ int run_a4(const A4Options& options) {
 			run_options.scale = core::data::Scale::SmallClan;
 			run_options.difficulty = Difficulty::Standard;
 			run_options.bot = true;
+			run_options.tactical_battles = options.tactical_battles;
 			results[index] = simulate(run_options);
 		}
 	};

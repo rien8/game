@@ -310,6 +310,8 @@ int main(int argc, char** argv) {
 				options.bot = false;
 			} else if (option == "--verbose") {
 				options.verbose = true;
+			} else if (option == "--tactics") {
+				options.tactical_battles = true;
 			} else {
 				std::println(stderr, "[run] bad argument '{}'", option);
 				return 2;
@@ -345,6 +347,8 @@ int main(int argc, char** argv) {
 				}
 			} else if (parse_arg(option, "--tag", value)) {
 				options.tag = std::string{value};
+			} else if (option == "--tactics") {
+				options.tactical_battles = true;
 			} else {
 				std::println(stderr, "[matrix] bad argument '{}'", option);
 				return 2;
@@ -366,6 +370,8 @@ int main(int argc, char** argv) {
 				options.days = static_cast<uint32_t>(parsed);
 			} else if (parse_arg(option, "--tag", value)) {
 				options.tag = std::string{value};
+			} else if (option == "--tactics") {
+				options.tactical_battles = true;
 			} else {
 				std::println(stderr, "[a4] bad argument '{}'", option);
 				return 2;
