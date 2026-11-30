@@ -155,7 +155,18 @@ mouse_filter = 2
 expand_mode = 1
 stretch_mode = 5
 
+[node name="EventRichLog" type="RichTextLabel" parent="Margin/Layout/Body/EventPanel/EventVBox"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_colors/default_color = Color(0.941176, 0.921569, 0.882353, 1)
+theme_override_font_sizes/normal_font_size = 13
+bbcode_enabled = true
+scroll_active = true
+scroll_following = true
+text = "[color=#9BA0A6]尚无天机纪事。[/color]"
+
 [node name="EventLogLabel" type="Label" parent="Margin/Layout/Body/EventPanel/EventVBox"]
+visible = false
 layout_mode = 2
 size_flags_vertical = 3
 theme_override_colors/font_color = Color(0.941176, 0.921569, 0.882353, 1)

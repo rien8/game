@@ -26,6 +26,7 @@ const GOLD := Color("#D4B475")
 const PAPER := Color("#F0EBE1")
 const SMOKE := Color("#9BA0A6")
 const CINNABAR := Color("#C84B31")
+const JADE := Color("#4EA88F")
 
 const DOMAIN_NAMES: Array = ["沃野平原", "苍莽山林", "天堑大泽", "先天灵脉", "荒原瘴渊"]
 const DOMAIN_ANCIENT: Array = ["有莘之野", "青丘 / 苍梧", "云梦 / 雷泽", "昆仑之墟", "黑山 / 归墟边缘"]
@@ -63,14 +64,16 @@ const EVENT_NAMES := {
 }
 
 const AUTO_STEP_INTERVAL := 0.5
-const MAX_LOG_LINES := 5
+const MAX_LOG_LINES := 5          # 天机纪事可见区：最近 5 条
+const MAX_LOG_HISTORY := 30       # 滚动历史：最多保留 30 条
 
 var _world = null
 var _map_view = null
 var _paused := false
 var _playing := false
 var _auto_accum := 0.0
-var _log_lines: PackedStringArray = PackedStringArray()
+## 天机纪事历史（[{ "kind": int, "text": String }]，旧 → 新；渲染时倒序取最近 5 条）。
+var _chronicle: Array = []
 var _run_summary := ""
 
 ## 打开中的首领面板（null = 无面板；有面板时自动推演暂停）。
@@ -89,7 +92,9 @@ var _panel_id := ""
 @onready var _map_panel: PanelContainer = $Margin/Layout/Body/MapPanel
 @onready var _map_host: SubViewport = $Margin/Layout/Body/MapPanel/MapViewportContainer/SubViewport
 @onready var _event_panel: PanelContainer = $Margin/Layout/Body/EventPanel
+@onready var _event_title: Label = $Margin/Layout/Body/EventPanel/EventVBox/EventTitle
 @onready var _event_log: Label = $Margin/Layout/Body/EventPanel/EventVBox/EventLogLabel
+@onready var _event_rich: RichTextLabel = $Margin/Layout/Body/EventPanel/EventVBox/EventRichLog
 @onready var _event_divider: TextureRect = $Margin/Layout/Body/EventPanel/EventVBox/EventDivider
 @onready var _step30_btn: Button = $Margin/Layout/Footer/Step30Button
 @onready var _step1_btn: Button = $Margin/Layout/Footer/Step1Button
@@ -333,6 +338,11 @@ func _apply_styles() -> void:
 	_event_log.add_theme_font_size_override("font_size", 13)
 	_event_log.add_theme_color_override("font_color", PAPER)
 	_event_log.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	# 天机纪事富文本（按 kind 着色）：字体 / 底色跟随主题。
+	_event_rich.add_theme_font_size_override("normal_font_size", 13)
+	_event_rich.add_theme_font_size_override("bold_font_size", 13)
+	_event_rich.add_theme_color_override("default_color", PAPER)
+	_event_rich.add_theme_constant_override("line_separation", 4)
 	_status.add_theme_font_size_override("font_size", 12)
 	_status.add_theme_color_override("font_color", SMOKE)
 
@@ -451,7 +461,8 @@ func _append_events() -> void:
 	var events: Array = _world.events()
 	for raw in events:
 		if raw is Dictionary:
-			_push_log(_format_event(raw as Dictionary))
+			var event: Dictionary = raw
+			_push_chronicle(int(event.get("kind", 0)), _format_event(event))
 
 
 func _format_event(event: Dictionary) -> String:
@@ -468,20 +479,57 @@ func _format_event(event: Dictionary) -> String:
 	return "第 %d 天 · %s%s" % [tick + 1, name, detail]
 
 
+## 天机纪事配色：聚灵 = 翠玉，天罚 = 朱砂，其它（含系统提示）= 烟岚。
+func _event_color(kind: int) -> Color:
+	match kind:
+		1, 2, 3:
+			return JADE
+		4, 5, 6:
+			return CINNABAR
+		_:
+			return SMOKE
+
+
+## 追加一条编年史（旧 → 新），只保留最近 MAX_LOG_HISTORY 条滚动历史。
+func _push_chronicle(kind: int, text: String) -> void:
+	_chronicle.append({"kind": kind, "text": text})
+	while _chronicle.size() > MAX_LOG_HISTORY:
+		_chronicle.remove_at(0)
+
+
 func _push_log(line: String) -> void:
-	_log_lines.append(line)
-	while _log_lines.size() > MAX_LOG_LINES:
-		_log_lines.remove_at(0)
+	_push_chronicle(-1, line)
 
 
 func _render_event_log() -> void:
-	if _log_lines.is_empty():
-		_event_log.text = "尚无天机纪事。\n推进时间后，此处显示最近 5 条事件。"
+	if _chronicle.is_empty():
+		var empty_text := "尚无天机纪事。\n推进时间后，此处显示最近 5 条事件。"
+		_event_log.text = empty_text
+		if _event_rich != null:
+			_event_rich.text = "[color=#9BA0A6]%s[/color]" % empty_text
+		if _event_title != null:
+			_event_title.text = "天机纪事（最近 5 条）"
 		return
-	var lines := PackedStringArray()
-	for index in range(_log_lines.size() - 1, -1, -1):
-		lines.append(_log_lines[index])
-	_event_log.text = "\n".join(lines)
+	# 新的在上：从历史末尾往前取最近 5 条；Label 同步纯文本（兼容旧冒烟）。
+	var rich_lines := PackedStringArray()
+	var plain_lines := PackedStringArray()
+	var visible_count := mini(_chronicle.size(), MAX_LOG_LINES)
+	for index in range(visible_count):
+		var entry: Dictionary = _chronicle[_chronicle.size() - 1 - index]
+		var text := String(entry.get("text", ""))
+		var color := _event_color(int(entry.get("kind", 0)))
+		rich_lines.append("[color=#%s]%s[/color]" % [color.to_html(false), text])
+		plain_lines.append(text)
+	_event_log.text = "\n".join(plain_lines)
+	if _event_rich != null:
+		_event_rich.text = "\n".join(rich_lines)
+	if _event_title != null:
+		_event_title.text = "天机纪事（最近 5 条 / 历史 %d）" % _chronicle.size()
+
+
+## 天机纪事历史条数（冒烟 / 截图脚本断言用）。
+func chronicle_history_size() -> int:
+	return _chronicle.size()
 
 
 func _refresh_all() -> void:

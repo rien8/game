@@ -13,8 +13,10 @@ class_name MapRenderer
 ##   3) 实体层 EntityLayer：人族 / 异兽各一个 MultiMeshInstance2D（QuadMesh 8×8，
 ##      instance_count == 存活数），人族按 settlement_id 分色，异兽按 species / hp_max
 ##      分级大小与颜色；聚落用 Poly2D 菱形标记。
-##   4) 事件层 OverlayLayer：聚灵点简单标记（P4.4 会替换成正式特效），
-##      set_overlay_events(events) 是留给 P4.4 的接口。
+##   4) 事件层 OverlayLayer：
+##      · SurgeMarks（P4.2 占位）：snapshot().surges 的聚灵点菱形标记；
+##      · FxLayer（P4.4）：fx_layer.gd 的祥云 / 劫云 / 落雷 / 飘字，由
+##        set_overlay_events(events) 转发事件驱动（没有事件时完全静止）。
 ##   5) 迷雾层 FogLayer/FogSprite：192×192 RGBA Image（alpha 0 可见 / 180 未见，
 ##      玩家聚落 radius 外淡出），fog_of_war.gdshader 叠加纸纹与可调浓淡。
 ##
@@ -22,6 +24,7 @@ class_name MapRenderer
 
 const GROUND_SHADER := preload("res://shaders/ink_ground.gdshader")
 const FOG_SHADER := preload("res://shaders/fog_of_war.gdshader")
+const FX_LAYER_SCRIPT := preload("res://scripts/fx_layer.gd")
 
 const TILE_PX := 8
 const ENTITY_QUAD_PX := 8.0
@@ -74,6 +77,9 @@ const BEAST_SMALL_SCALE := 0.45
 @onready var _fog_sprite: Sprite2D = $FogLayer/FogSprite
 @onready var _map_frame: Line2D = $FrameLayer/MapFrame
 @onready var _camera = $MapCamera
+## P4.4 FX 层（OverlayLayer 子节点）与 P4.2 聚灵占位标记容器。
+var _fx_layer: Node2D = null
+var _overlay_marks: Node2D = null
 
 var _world = null
 var _snapshot: Dictionary = {}
@@ -124,6 +130,7 @@ var refresh_calls := 0
 func _ready() -> void:
 	# 地图以外的留白用玄墨，避免 SubViewport / 根视口露出灰色底。
 	RenderingServer.set_default_clear_color(Color("#0F1114"))
+	_ensure_overlay_fx()
 
 
 # ---------------------------------------------------------------------------
@@ -136,12 +143,16 @@ func setup(world) -> Dictionary:
 	_world = world
 	if _world == null:
 		return {"setup_ms": 0.0}
+	_ensure_overlay_fx()
 	var snapshot: Dictionary = _world.snapshot()
 	_configure_resources(snapshot)
 	var info: Dictionary = refresh()
 	if _camera != null:
 		_camera.set_map_size(Vector2(_map_w * TILE_PX, _map_h * TILE_PX))
 		focus_player()
+	if _fx_layer != null:
+		_fx_layer.setup(_world, float(TILE_PX))
+		_fx_layer.set_camera(_camera)
 	last_setup_ms = float(Time.get_ticks_usec() - t0) / 1000.0
 	info["setup_ms"] = last_setup_ms
 	return info
@@ -248,9 +259,29 @@ func set_fog_visible(visible_now: bool) -> void:
 		_fog_sprite.visible = _fog_visible
 
 
-## P4.4 接口：把切片的 changelog 事件交给事件层（当前只做缓存，聚灵点从 snapshot 画）。
+## P4.4 接口：把本 tick 的天道事件转发给 FX 层（祥云 / 劫云 / 落雷）。
+## 事件只用于表现，不写回世界（A5：特效绝不改实体位置）。
 func set_overlay_events(events: Array) -> void:
 	_overlay_events = events
+	if _fx_layer != null:
+		_fx_layer.on_events(events)
+
+
+## P4.4 FX 层根节点（冒烟 / 调试用）；未进树时为 null。
+func fx_root() -> Node2D:
+	return _fx_layer
+
+
+## 地图相机（与 get_camera() 同口径；P4.4 约定别名）。
+func camera() -> Camera2D:
+	return _camera
+
+
+## FX 层内部计数（冒烟 / HUD 调试图层用）。
+func fx_stats() -> Dictionary:
+	if _fx_layer == null:
+		return {}
+	return _fx_layer.stats()
 
 
 ## 重新聚焦玩家首都（启动 / 点"回到首都"时调用）。
@@ -277,6 +308,24 @@ func fit_camera_to_view() -> void:
 # ---------------------------------------------------------------------------
 # 初始化
 # ---------------------------------------------------------------------------
+## P4.4：在 OverlayLayer 里准备两个固定子节点 —— SurgeMarks（占位标记，可整层重建）
+## 与 FxLayer（特效层，跨 refresh 持久存在，绝不随 _build_overlay 清空）。
+func _ensure_overlay_fx() -> void:
+	if _overlay_layer == null:
+		return
+	if _overlay_marks == null or not is_instance_valid(_overlay_marks):
+		_overlay_marks = Node2D.new()
+		_overlay_marks.name = "SurgeMarks"
+		_overlay_layer.add_child(_overlay_marks)
+	if _fx_layer == null or not is_instance_valid(_fx_layer):
+		_fx_layer = FX_LAYER_SCRIPT.new()
+		if _fx_layer != null:
+			_fx_layer.name = "FxLayer"
+			# 特效画在迷雾 / 地图边框之上（天象属"天"，不被迷雾吃掉）。
+			_fx_layer.z_index = 3
+			_overlay_layer.add_child(_fx_layer)
+
+
 func _configure_resources(snapshot: Dictionary) -> void:
 	_map_w = int(snapshot.get("width", 192))
 	_map_h = int(snapshot.get("height", 192))
@@ -648,10 +697,14 @@ func _diamond(center: Vector2, radius: float) -> PackedVector2Array:
 
 
 # ---------------------------------------------------------------------------
-# 5) 事件层（P4.4 接口的占位表现）
+# 5) 事件层（P4.2 占位标记；P4.4 的正式特效在独立的 FxLayer 里，不随本函数重建）
 # ---------------------------------------------------------------------------
 func _build_overlay(snapshot: Dictionary) -> void:
-	_clear_layer(_overlay_layer)
+	if _overlay_marks == null or not is_instance_valid(_overlay_marks):
+		_ensure_overlay_fx()
+	if _overlay_marks == null:
+		return
+	_clear_layer(_overlay_marks)
 	var surges: PackedInt32Array = snapshot.get("surges", PackedInt32Array())
 	var stride := 5
 	var mark_count := mini(surges.size() / stride, MAX_OVERLAY_MARKS)
@@ -664,7 +717,7 @@ func _build_overlay(snapshot: Dictionary) -> void:
 		var mark := Polygon2D.new()
 		mark.polygon = _diamond(center, 12.0)
 		mark.color = Color(JADE.r, JADE.g, JADE.b, 0.28)
-		_overlay_layer.add_child(mark)
+		_overlay_marks.add_child(mark)
 		var ring := Line2D.new()
 		var closed := mark.polygon.duplicate()
 		closed.append(mark.polygon[0])
@@ -672,7 +725,7 @@ func _build_overlay(snapshot: Dictionary) -> void:
 		ring.width = 1.2
 		ring.default_color = Color(GOLD.r, GOLD.g, GOLD.b, 0.55)
 		ring.antialiased = true
-		_overlay_layer.add_child(ring)
+		_overlay_marks.add_child(ring)
 
 
 # ---------------------------------------------------------------------------
