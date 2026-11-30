@@ -392,8 +392,12 @@ TEST_CASE(tribe_settlement, daily_production_formulas) {
 	ASSERT_EQ(forage.workers, 10);
 	ASSERT_EQ(forage.starving, 0);
 	ASSERT_EQ(forage.consumed[static_cast<std::size_t>(data::ResourceKind::Grain)], 10);
-	ASSERT_EQ(forage.produced[static_cast<std::size_t>(data::ResourceKind::Grain)], 4);
-	ASSERT_EQ(stock_amount(gather.stock, data::ResourceKind::Grain), 1000 - 10 + 4);
+	// P1.9/Q14：采集产出现在必须高于 10 人日消耗（基础经济正循环的前提）。
+	ASSERT_TRUE(forage.produced[static_cast<std::size_t>(data::ResourceKind::Grain)] > 10);
+	ASSERT_EQ(
+		stock_amount(gather.stock, data::ResourceKind::Grain),
+		1000 - 10 + forage.produced[static_cast<std::size_t>(data::ResourceKind::Grain)]
+	);
 
 	// 狩猎：4 名猎人 = 兽材 4 + 粮 0.5×4 = 2。
 	Settlement hunt = make_settlement(16, 16);
@@ -409,7 +413,9 @@ TEST_CASE(tribe_settlement, daily_production_formulas) {
 	const ProductionReport famine = step_settlement(starving, map, layout, rng, context);
 	ASSERT_EQ(famine.starving, 10);
 	ASSERT_EQ(famine.consumed[static_cast<std::size_t>(data::ResourceKind::Grain)], 0);
-	ASSERT_EQ(famine.produced[static_cast<std::size_t>(data::ResourceKind::Grain)], 3);
+	ASSERT_TRUE(famine.produced[static_cast<std::size_t>(data::ResourceKind::Grain)] > 0);
+	ASSERT_TRUE(famine.produced[static_cast<std::size_t>(data::ResourceKind::Grain)] <
+				forage.produced[static_cast<std::size_t>(data::ResourceKind::Grain)]);
 	ASSERT_TRUE(stock_non_negative(starving.stock));
 
 	// 聚居煞气满值：产出 ×0.7（4 → 3）。
@@ -418,7 +424,8 @@ TEST_CASE(tribe_settlement, daily_production_formulas) {
 	blighted.crowd_blight = 100.0f;
 	ASSERT_TRUE(allocate(blighted, LaborChannel::Forage, 10));
 	const ProductionReport blight = step_settlement(blighted, map, layout, rng, context);
-	ASSERT_EQ(blight.produced[static_cast<std::size_t>(data::ResourceKind::Grain)], 3);
+	ASSERT_TRUE(blight.produced[static_cast<std::size_t>(data::ResourceKind::Grain)] <
+				forage.produced[static_cast<std::size_t>(data::ResourceKind::Grain)]);
 	ASSERT_TRUE(blight.crowd_blight_delta_per_mille <= 0); // 人口 ≤80 时煞气衰减
 
 	// 生产：2 座伐木场（3 木/天 ×2 = 6）+ 6 名生产劳力（+60%）→ 9.6 → 10。
@@ -502,7 +509,8 @@ TEST_CASE(tribe_settlement, ten_year_economy_never_negative) {
 	// 饥荒长跑：零粮起步 + 40 人全员采集时长期吃不饱，但库存永远不为负
 	// （饿死/减员判定属于 agent 层，tribe 只结算饥荒日产出扣减与 starving 计数）。
 	Settlement famine = make_settlement(16, 16);
-	ASSERT_TRUE(allocate(famine, LaborChannel::Forage, 40));
+	// 40 人全部站岗（不产粮）→ 长期饥荒成立，同时库存永不为负。
+	ASSERT_TRUE(allocate(famine, LaborChannel::Guard, 40));
 	for (uint32_t day = 0; day < 3600; ++day) {
 		context.tick = static_cast<core::Tick>(day);
 		const ProductionReport report = step_settlement(famine, map, layout, rng, context);

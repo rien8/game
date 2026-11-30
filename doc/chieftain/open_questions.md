@@ -28,3 +28,6 @@
 | Q21 | `settle_vanguard` 新聚落库存清零 + 初始建筑包无粮产 → 3 人新聚落当天即经济死锁；`PostRoads` 是 T3 科技早期无法调拨 | 二选一：保留 SmallClanBrief 的 90 粮，或把剩余 `supplies_days × member_count` 折算成起始粮；P1.7 sim 层先按后者（按剩余口粮折粮），P1.9 再定 | P1.7/P1.9 | P1.7 出口前 |
 | Q22 | `form_vanguard` 没有 `VanguardRules` 参数，P1.9 CLI 无法覆盖组建门槛/造价 | P1.9 前给 `vanguard.h` 增加带 rules 的重载（只增不改） | P1.9 | P1.9 开工前 |
 | Q23 | `settle_vanguard(Tribe const&)` 无法回写 `tribe.settlements` | 由 P1.7 sim 层拿返回 id 后 append（已按此分工实现） | P1.7 | 已定 |
+| Q24 | A4 的「100 年内天罚有发生」在 Phase 1 缺少触发源：人类初始六维 30~70 且无成长路径（阈值 80），异兽 kills 只在洪荒抽象战致死时回写 | P1.9 用 CLI 覆盖 `HeavenConfig.stat_threshold`（65~70）并给人类加少量属性成长，或让兽袭/渡劫成功提供成长 | P1.9（A4） | P1.9 首轮矩阵前 |
+| Q25 | 兽袭致死 + 出生率（2‰/人/日）失衡：长跑人口 53→4（标准）→ 第 2 年 0（洪荒），A2/A4 无法达成 | P1.9 调 raid 强度/人口死亡比、提高出生率与住房上限、或给守卫减伤加权重（Q18 已定点） | P1.9（A2/A4） | P1.9 首轮矩阵后 |
+| Q26 | `snapshot.h` 只读、无重建 API，P1.7 出口门的"快照往返一致"用「字段长度 + consistent() + state_hash 扰动完备性」替代验证 | 保持现状；若 P3 桥接需要快照回放，再补 `restore()` | P3 | P3.1 前 |

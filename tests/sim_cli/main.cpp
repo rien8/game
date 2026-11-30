@@ -8,6 +8,7 @@
 
 #include "base/hash.h"
 #include "data_check.h"
+#include "run.h"
 #include "world_check.h"
 #include "world/world_map.h"
 
@@ -218,7 +219,7 @@ struct DumpOptions {
 
 [[nodiscard]] uint32_t run_version() {
 	std::println("sim_cli {} (sandbox-sim chieftain rewrite)", CLI_VERSION);
-	std::println("commands: version | dump-tiles | data_check | world_check | world_dump");
+	std::println("commands: version | dump-tiles | data_check | world_check | world_dump | run | matrix | idle | bench");
 	return 0;
 }
 
@@ -226,7 +227,7 @@ struct DumpOptions {
 
 int main(int argc, char** argv) {
 	if (argc < 2) {
-		std::println(stderr, "usage: sim_cli <version|dump-tiles|data_check|world_check|world_dump> [options]");
+		std::println(stderr, "usage: sim_cli <version|dump-tiles|data_check|world_check|world_dump|run|matrix|idle|bench> [options]");
 		return 2;
 	}
 	const std::string_view command{argv[1]};
@@ -275,6 +276,77 @@ int main(int argc, char** argv) {
 		}
 		return cli::run_world_dump(seed, static_cast<uint32_t>(size), static_cast<uint32_t>(domain));
 	}
+	if (command == "run") {
+		cli::RunOptions options{};
+		for (int i = 2; i < argc; ++i) {
+			const std::string_view option{argv[i]};
+			std::string_view value;
+			uint64_t parsed = 0;
+			if (parse_arg(option, "--seed", value) && parse_uint(value, parsed)) {
+				options.seed = parsed;
+			} else if (parse_arg(option, "--size", value) && parse_uint(value, parsed) && parsed >= 64 && parsed <= 512) {
+				options.size = static_cast<uint32_t>(parsed);
+			} else if (parse_arg(option, "--days", value) && parse_uint(value, parsed) && parsed > 0 && parsed <= 365000) {
+				options.days = static_cast<uint32_t>(parsed);
+			} else if (parse_arg(option, "--domain", value) && parse_uint(value, parsed) && parsed <= 4) {
+				options.domain = static_cast<core::data::Domain>(parsed);
+			} else if (parse_arg(option, "--scale", value) && parse_uint(value, parsed) && parsed <= 3) {
+				options.scale = static_cast<core::data::Scale>(parsed);
+			} else if (parse_arg(option, "--difficulty", value) && parse_uint(value, parsed) && parsed <= 2) {
+				options.difficulty = static_cast<core::data::Difficulty>(parsed);
+			} else if (option == "--no-bot") {
+				options.bot = false;
+			} else if (option == "--verbose") {
+				options.verbose = true;
+			} else {
+				std::println(stderr, "[run] bad argument '{}'", option);
+				return 2;
+			}
+		}
+		return cli::run_single(options);
+	}
+	if (command == "matrix" || command == "idle") {
+		cli::MatrixOptions options{};
+		options.tag = command == "idle" ? "idle" : "matrix";
+		options.bot = command != "idle";
+		for (int i = 2; i < argc; ++i) {
+			const std::string_view option{argv[i]};
+			std::string_view value;
+			uint64_t parsed = 0;
+			if (parse_arg(option, "--seeds", value) && parse_uint(value, parsed) && parsed >= 1 && parsed <= 128) {
+				options.seeds = static_cast<uint32_t>(parsed);
+			} else if (parse_arg(option, "--size", value) && parse_uint(value, parsed) && parsed >= 64 && parsed <= 512) {
+				options.size = static_cast<uint32_t>(parsed);
+			} else if (parse_arg(option, "--days", value) && parse_uint(value, parsed) && parsed > 0 && parsed <= 365000) {
+				options.days = static_cast<uint32_t>(parsed);
+			} else if (parse_arg(option, "--tag", value)) {
+				options.tag = std::string{value};
+			} else {
+				std::println(stderr, "[matrix] bad argument '{}'", option);
+				return 2;
+			}
+		}
+		return command == "idle" ? cli::run_idle(options) : cli::run_matrix(options);
+	}
+	if (command == "bench") {
+		cli::BenchOptions options{};
+		for (int i = 2; i < argc; ++i) {
+			const std::string_view option{argv[i]};
+			std::string_view value;
+			uint64_t parsed = 0;
+			if (parse_arg(option, "--size", value) && parse_uint(value, parsed) && parsed >= 64 && parsed <= 512) {
+				options.size = static_cast<uint32_t>(parsed);
+			} else if (parse_arg(option, "--ticks", value) && parse_uint(value, parsed) && parsed >= 10 && parsed <= 100000) {
+				options.ticks = static_cast<uint32_t>(parsed);
+			} else if (parse_arg(option, "--repeats", value) && parse_uint(value, parsed) && parsed >= 1 && parsed <= 20) {
+				options.repeats = static_cast<uint32_t>(parsed);
+			} else {
+				std::println(stderr, "[bench] bad argument '{}'", option);
+				return 2;
+			}
+		}
+		return cli::run_bench(options);
+	}
 	if (command == "data_check") {
 		bool dump_catalog = false;
 		for (int i = 2; i < argc; ++i) {
@@ -289,6 +361,6 @@ int main(int argc, char** argv) {
 		return cli::run_data_check(dump_catalog);
 	}
 	std::println(stderr, "unknown command '{}'", command);
-	std::println(stderr, "usage: sim_cli <version|dump-tiles|data_check|world_check|world_dump> [options]");
+	std::println(stderr, "usage: sim_cli <version|dump-tiles|data_check|world_check|world_dump|run|matrix|idle|bench> [options]");
 	return 2;
 }

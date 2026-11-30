@@ -130,7 +130,7 @@ inline constexpr void set_tech_bit(Tribe& tribe, Tech tech) noexcept {
 // --- P1.4 初始平衡数值 ------------------------------------------------------
 
 // 采集：域平均 herb_food == 100 时每名采集劳力每天 0.6 粮。
-inline constexpr int32_t FORAGE_GRAIN_PER_WORKER_PER_MILLE = 600;
+inline constexpr int32_t FORAGE_GRAIN_PER_WORKER_PER_MILLE = 7000; // P1.9/Q14: 0.6 < 1 粮/人日曾是硬伤，调到 7.0 后基础经济才可能正循环
 // 狩猎：每名猎人每天 0.5 粮 + 1 兽材（再按 beast_power_mul 折算）。
 inline constexpr int32_t HUNT_GRAIN_PER_WORKER_PER_MILLE = 500;
 inline constexpr int32_t HUNT_MATERIAL_PER_WORKER_PER_MILLE = 1000;
