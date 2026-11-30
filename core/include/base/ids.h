@@ -85,7 +85,7 @@ struct EntityRef {
 	[[nodiscard]] static constexpr EntityRef settlement(SettlementId id) noexcept {
 		return EntityRef{.kind = EntityKind::Settlement, .index = id.raw()};
 	}
-	[[nodiscard]] static constexpr bool valid() const noexcept { return kind != EntityKind::None; }
+	[[nodiscard]] constexpr bool valid() const noexcept { return kind != EntityKind::None; }
 	[[nodiscard]] constexpr bool operator==(const EntityRef& other) const noexcept = default;
 };
 
