@@ -37,3 +37,5 @@
 | Q30 | `Tribe`/`Settlement` 无 Item 库存（只有 6 类 ResourceKind 库存），锻造/掉落物品无处存放 | P2.8 前加 `sim` 层物品账本（`WorldSim::m_items` + 快照字段）或给 Settlement 增 Item 库存（改冻结头，需登记） | P2.8 | P2.8 开工前 |
 | Q31 | `BattleSim::state_hash()` 未覆盖 P2.5 新增单位字段与 `BossPartSetup` | P2.8 确定性快照时补哈希（改 `battle_sim.cpp`，只增不改） | P2.8 | P2.8 |
 | Q32 | `GroundElement` 无「岩浆/灵气」，`world::Biome` 无「沼泽/焦土」，P2.4 用 `Terrain::Lava/Swamp` 代理 | 若后续要真元素格，需扩展 `battle_types.h` 枚举（加值不改语义）并同步 `battlefield` 映射 | P2.8/P3 | 不阻塞 |
+| Q33 | 战棋核的 hero-scale 数值直接用于兽袭会打崩洪荒人口：不加限制时 A2 洪荒 settle 仅 36.7%（<60% FAIL） | P2.8 折中：兽袭走战棋过程，但**永久死亡人数按抽象结算的伤亡预算截断**（`HuntBridgeOptions::permadeath_cap`），超出部分视为「抢回的重伤员」；围猎/副本路径仍全量回写。P3.2/P4.5 若做手动指挥，需要在 UI 层说明该口径 | P2.8 | 已定，需备案 |
+| Q34 | `core/src/bind/` 是唯一允许 Godot 头 + try/catch 的边界层（AGENT.md R2 例外） | `scripts/check-style.ps1` 已把该目录从「无异常」扫描中豁免，其余规则仍生效；核心库 `_HAS_EXCEPTIONS=0` 不变 | P3.1 | 已定 |

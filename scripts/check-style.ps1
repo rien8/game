@@ -29,6 +29,10 @@ function Report-Violations {
 
 $sourceRoots = @('core', 'tests') | Where-Object { Test-Path $_ }
 $allSources = @(Get-ChildItem $sourceRoots -Recurse -File -Include *.h,*.cpp -ErrorAction SilentlyContinue)
+# AGENT.md R2 例外：core/src/bind 是 GDExtension 边界层，允许 Godot 头与 try/catch
+# （核心库仍必须无异常；bind 层用 /EHsc 把 Godot 调用包起来，异常不得穿回）。
+$bindBoundary = [System.IO.Path]::Combine($Root, 'core', 'src', 'bind')
+$allSources = @($allSources | Where-Object { -not $_.FullName.StartsWith($bindBoundary, [System.StringComparison]::OrdinalIgnoreCase) })
 $allSourcePaths = @($allSources | Select-Object -ExpandProperty FullName)
 
 # 1. No throw / try / catch anywhere in core + tests (AGENT.md R2).

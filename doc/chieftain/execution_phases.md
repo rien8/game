@@ -583,7 +583,8 @@ P0.1 → P0.2 → P0.3
 | P2.4 | ✅ 完成 | `p2.4-gate` | 2026-12-01 | battlefield 1457 行 + 12 单测；5 域×32 种子连通/无孤岛；生成 19~52 µs（release），3120 场压测 0 失败 |
 | P2.5 | ✅ 完成 | `p2.5-gate` | 2026-12-01 | battle_ai/boss_part 1298 行 + 15 单测；威胁表/24 兽决策合法/部位破坏禁技与断翼；`BattleUnit` 只增 11 行 |
 | P2.6 | ✅ 完成 | `p2.6-gate` | 2026-12-01 | hunt_flow 1169 行 + 15 单测；围猎/贡献度/妖王部位/2~3 层副本；12v8 release 10 ms；跨构型确定性一致 |
-| P3.1 | ✅ 完成 | `p3.1-gate` | 2026-12-01 | bind 模块 1047 行；DahuangWorld GDExtension 调试/发布 dll 583/550 KiB；headless 冒烟 	ick=30 humans=41；native 构建不受影响 |
+| P2.8 | ✅ 完成 | `p2.8-gate` | 2026-12-01 | battle_hook 702 行 + 12 单测；`--tactics` 下 A1 100%/A2 PASS/A4 PASS；默认路径 A7 0.196 ms/tick 不退化；257 单测全绿 |
+| P4.0 | ✅ 完成 | `p4.0-gate` | 2026-12-01 | 素材管线 995 行 + 36 条 manifest（19 真实/17 占位）；幂等/--check/缺素材降级全过；GDScript 清单 + 占位纹理 || P3.1 | ✅ 完成 | `p3.1-gate` | 2026-12-01 | bind 模块 1047 行；DahuangWorld GDExtension 调试/发布 dll 583/550 KiB；headless 冒烟 	ick=30 humans=41；native 构建不受影响 |
 | P2.7 | ✅ 完成 | `p2.7-gate` | 2026-12-01 | forge_defs 12 配方 + 10 兽纹 + 24 尤里卡映射；loot_flow 443 行 + 14 单测；首杀 1500‰ / 部位过滤 / Q15 单槽位 || P2.4–P2.8 | 待开始 | — | — | |
 | P3.1–P3.3 | 待开始 | — | — | |
 | P4.0–P4.6 | 待开始 | — | — | |

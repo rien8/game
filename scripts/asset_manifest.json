@@ -1,0 +1,625 @@
+{
+  "schema": 1,
+  "generator": "scripts/prepare_all_assets.py",
+  "note": "P4.0 素材清单真相源：由 scripts/prepare_all_assets.py 生成/回写；placeholder=true 表示缺原始素材、输出为占位降级资源。",
+  "root": "game/assets",
+  "max_edge": 2048,
+  "fallback": "res://assets/map/placeholder.png",
+  "counts": {
+    "total": 36,
+    "found": 19,
+    "missing": 17,
+    "placeholder": 17,
+    "by_kind": {
+      "ground": 8,
+      "prop": 8,
+      "ui": 11,
+      "sprite": 6,
+      "shader": 3
+    }
+  },
+  "entries": [
+    {
+      "id": "ground_plains",
+      "name": "plains",
+      "kind": "ground",
+      "path": "res://assets/map/ground_plains.png",
+      "source": "game/assets/map/ground_plains.png",
+      "placeholder": false,
+      "size": [
+        512,
+        512
+      ],
+      "sha256": "ae622756571776b7",
+      "candidates": [
+        "ground_plains.png",
+        "plains.png"
+      ]
+    },
+    {
+      "id": "ground_lush",
+      "name": "lush",
+      "kind": "ground",
+      "path": "res://assets/map/ground_lush.png",
+      "source": "game/assets/map/ground_lush.png",
+      "placeholder": false,
+      "size": [
+        512,
+        512
+      ],
+      "sha256": "a9c3743f7ae1511f",
+      "candidates": [
+        "ground_lush.png",
+        "lush.png"
+      ]
+    },
+    {
+      "id": "ground_forest",
+      "name": "forest",
+      "kind": "ground",
+      "path": "res://assets/map/ground_forest.png",
+      "source": null,
+      "placeholder": true,
+      "size": [
+        64,
+        64
+      ],
+      "sha256": "a963243e9bd1b482",
+      "candidates": [
+        "ground_forest.png",
+        "forest.png"
+      ]
+    },
+    {
+      "id": "ground_marsh",
+      "name": "marsh",
+      "kind": "ground",
+      "path": "res://assets/map/ground_marsh.png",
+      "source": null,
+      "placeholder": true,
+      "size": [
+        64,
+        64
+      ],
+      "sha256": "a963243e9bd1b482",
+      "candidates": [
+        "ground_marsh.png",
+        "marsh.png"
+      ]
+    },
+    {
+      "id": "ground_vein",
+      "name": "vein",
+      "kind": "ground",
+      "path": "res://assets/map/ground_vein.png",
+      "source": null,
+      "placeholder": true,
+      "size": [
+        64,
+        64
+      ],
+      "sha256": "a963243e9bd1b482",
+      "candidates": [
+        "ground_vein.png",
+        "vein.png"
+      ]
+    },
+    {
+      "id": "ground_blight",
+      "name": "blight",
+      "kind": "ground",
+      "path": "res://assets/map/ground_blight.png",
+      "source": "game/assets/map/ground_blight.png",
+      "placeholder": false,
+      "size": [
+        512,
+        512
+      ],
+      "sha256": "c6143100953b7cd4",
+      "candidates": [
+        "ground_blight.png",
+        "blight.png"
+      ]
+    },
+    {
+      "id": "ground_water",
+      "name": "water",
+      "kind": "ground",
+      "path": "res://assets/map/ground_water.png",
+      "source": "game/assets/map/ground_water.png",
+      "placeholder": false,
+      "size": [
+        512,
+        512
+      ],
+      "sha256": "10f0a7b59152164b",
+      "candidates": [
+        "ground_water.png",
+        "water.png"
+      ]
+    },
+    {
+      "id": "ground_wasteland",
+      "name": "wasteland",
+      "kind": "ground",
+      "path": "res://assets/map/ground_wasteland.png",
+      "source": "game/assets/map/ground_wasteland.png",
+      "placeholder": false,
+      "size": [
+        512,
+        512
+      ],
+      "sha256": "12c495a68d8fe47d",
+      "candidates": [
+        "ground_wasteland.png",
+        "wasteland.png"
+      ]
+    },
+    {
+      "id": "prop_forest_a",
+      "name": "forest_a",
+      "kind": "prop",
+      "path": "res://assets/map/prop_forest_a.png",
+      "source": "game/assets/map/prop_forest_a.png",
+      "placeholder": false,
+      "size": [
+        512,
+        512
+      ],
+      "sha256": "eec7ced6a0c6bfad",
+      "candidates": [
+        "prop_forest_a.png",
+        "forest_a.png"
+      ]
+    },
+    {
+      "id": "prop_forest_b",
+      "name": "forest_b",
+      "kind": "prop",
+      "path": "res://assets/map/prop_forest_b.png",
+      "source": "game/assets/map/prop_forest_b.png",
+      "placeholder": false,
+      "size": [
+        512,
+        512
+      ],
+      "sha256": "953eb8416d0e8b62",
+      "candidates": [
+        "prop_forest_b.png",
+        "forest_b.png"
+      ]
+    },
+    {
+      "id": "prop_mountain_a",
+      "name": "mountain_a",
+      "kind": "prop",
+      "path": "res://assets/map/prop_mountain_a.png",
+      "source": "game/assets/map/prop_mountain_a.png",
+      "placeholder": false,
+      "size": [
+        512,
+        512
+      ],
+      "sha256": "0c1e3423edf31c05",
+      "candidates": [
+        "prop_mountain_a.png",
+        "mountain_a.png"
+      ]
+    },
+    {
+      "id": "prop_mountain_b",
+      "name": "mountain_b",
+      "kind": "prop",
+      "path": "res://assets/map/prop_mountain_b.png",
+      "source": "game/assets/map/prop_mountain_b.png",
+      "placeholder": false,
+      "size": [
+        512,
+        512
+      ],
+      "sha256": "ea8c48c75e257371",
+      "candidates": [
+        "prop_mountain_b.png",
+        "mountain_b.png"
+      ]
+    },
+    {
+      "id": "prop_ruins_l",
+      "name": "ruins_l",
+      "kind": "prop",
+      "path": "res://assets/map/prop_ruins_l.png",
+      "source": "game/assets/map/prop_ruins_l.png",
+      "placeholder": false,
+      "size": [
+        512,
+        512
+      ],
+      "sha256": "1d00ea844fc3b884",
+      "candidates": [
+        "prop_ruins_l.png",
+        "ruins_l.png"
+      ]
+    },
+    {
+      "id": "prop_ruins_s",
+      "name": "ruins_s",
+      "kind": "prop",
+      "path": "res://assets/map/prop_ruins_s.png",
+      "source": "game/assets/map/prop_ruins_s.png",
+      "placeholder": false,
+      "size": [
+        512,
+        512
+      ],
+      "sha256": "0b708de1f10e8a4d",
+      "candidates": [
+        "prop_ruins_s.png",
+        "ruins_s.png"
+      ]
+    },
+    {
+      "id": "prop_rock_a",
+      "name": "rock_a",
+      "kind": "prop",
+      "path": "res://assets/map/prop_rock_a.png",
+      "source": null,
+      "placeholder": true,
+      "size": [
+        64,
+        64
+      ],
+      "sha256": "58f7ea24876f9f58",
+      "candidates": [
+        "prop_rock_a.png",
+        "rock_a.png"
+      ]
+    },
+    {
+      "id": "prop_tree_dead",
+      "name": "tree_dead",
+      "kind": "prop",
+      "path": "res://assets/map/prop_tree_dead.png",
+      "source": null,
+      "placeholder": true,
+      "size": [
+        64,
+        64
+      ],
+      "sha256": "58f7ea24876f9f58",
+      "candidates": [
+        "prop_tree_dead.png",
+        "tree_dead.png"
+      ]
+    },
+    {
+      "id": "panel_bg",
+      "name": "panel_bg",
+      "kind": "ui",
+      "path": "res://assets/ui/panel_bg.png",
+      "source": "assert/assets_transparent_png/panel_nine_slice_ink.png",
+      "placeholder": false,
+      "size": [
+        836,
+        836
+      ],
+      "sha256": "f2f64b6568115b29",
+      "candidates": [
+        "assets_transparent_png/panel_nine_slice_ink.png",
+        "assets_raw/panel_nine_slice_ink.png",
+        "panel_nine_slice_ink.png",
+        "panel_bg.png"
+      ]
+    },
+    {
+      "id": "bar_top_hud",
+      "name": "bar_top_hud",
+      "kind": "ui",
+      "path": "res://assets/ui/bar_top_hud.png",
+      "source": "assert/assets_transparent_png/bar_top_hud.png",
+      "placeholder": false,
+      "size": [
+        512,
+        58
+      ],
+      "sha256": "3e594e2e06968f1b",
+      "candidates": [
+        "assets_transparent_png/bar_top_hud.png",
+        "assets_raw/bar_top_hud.png",
+        "bar_top_hud.png"
+      ]
+    },
+    {
+      "id": "btn_ink_normal",
+      "name": "btn_ink_normal",
+      "kind": "ui",
+      "path": "res://assets/ui/btn_ink_normal.png",
+      "source": "assert/assets_transparent_png/btn_ink_normal.png",
+      "placeholder": false,
+      "size": [
+        180,
+        78
+      ],
+      "sha256": "11250cfc1af15921",
+      "candidates": [
+        "assets_transparent_png/btn_ink_normal.png",
+        "assets_raw/btn_ink_normal.png",
+        "btn_ink_normal.png"
+      ]
+    },
+    {
+      "id": "btn_ink_active",
+      "name": "btn_ink_active",
+      "kind": "ui",
+      "path": "res://assets/ui/btn_ink_active.png",
+      "source": "assert/assets_transparent_png/btn_ink_active.png",
+      "placeholder": false,
+      "size": [
+        180,
+        70
+      ],
+      "sha256": "2dc37815770abf27",
+      "candidates": [
+        "assets_transparent_png/btn_ink_active.png",
+        "assets_raw/btn_ink_active.png",
+        "btn_ink_active.png"
+      ]
+    },
+    {
+      "id": "icon_grain",
+      "name": "icon_grain",
+      "kind": "ui",
+      "path": "res://assets/ui/icon_grain.png",
+      "source": null,
+      "placeholder": true,
+      "size": [
+        64,
+        64
+      ],
+      "sha256": "e45b170d58af3d49",
+      "candidates": [
+        "icon_grain.png"
+      ]
+    },
+    {
+      "id": "icon_wood",
+      "name": "icon_wood",
+      "kind": "ui",
+      "path": "res://assets/ui/icon_wood.png",
+      "source": null,
+      "placeholder": true,
+      "size": [
+        64,
+        64
+      ],
+      "sha256": "e45b170d58af3d49",
+      "candidates": [
+        "icon_wood.png"
+      ]
+    },
+    {
+      "id": "icon_stone",
+      "name": "icon_stone",
+      "kind": "ui",
+      "path": "res://assets/ui/icon_stone.png",
+      "source": null,
+      "placeholder": true,
+      "size": [
+        64,
+        64
+      ],
+      "sha256": "e45b170d58af3d49",
+      "candidates": [
+        "icon_stone.png"
+      ]
+    },
+    {
+      "id": "icon_qi",
+      "name": "icon_qi",
+      "kind": "ui",
+      "path": "res://assets/ui/icon_qi.png",
+      "source": "assert/assets_transparent_png/icon_power_gather_qi.png",
+      "placeholder": false,
+      "size": [
+        867,
+        808
+      ],
+      "sha256": "68dc6467e2c97caf",
+      "candidates": [
+        "assets_transparent_png/icon_power_gather_qi.png",
+        "assets_raw/icon_power_gather_qi.png",
+        "icon_power_gather_qi.png",
+        "icon_qi.png"
+      ]
+    },
+    {
+      "id": "icon_fame",
+      "name": "icon_fame",
+      "kind": "ui",
+      "path": "res://assets/ui/icon_fame.png",
+      "source": null,
+      "placeholder": true,
+      "size": [
+        64,
+        64
+      ],
+      "sha256": "e45b170d58af3d49",
+      "candidates": [
+        "icon_fame.png"
+      ]
+    },
+    {
+      "id": "deco_gold_divider",
+      "name": "deco_gold_divider",
+      "kind": "ui",
+      "path": "res://assets/ui/deco_gold_divider.png",
+      "source": "assert/assets_transparent_png/deco_gold_divider.png",
+      "placeholder": false,
+      "size": [
+        1784,
+        88
+      ],
+      "sha256": "c0f66ed8b5e95854",
+      "candidates": [
+        "assets_transparent_png/deco_gold_divider.png",
+        "assets_raw/deco_gold_divider.png",
+        "deco_gold_divider.png"
+      ]
+    },
+    {
+      "id": "deco_cinnabar_seal",
+      "name": "deco_cinnabar_seal",
+      "kind": "ui",
+      "path": "res://assets/ui/deco_cinnabar_seal.png",
+      "source": "assert/assets_transparent_png/deco_cinnabar_seal.png",
+      "placeholder": false,
+      "size": [
+        609,
+        609
+      ],
+      "sha256": "f3472536af5b1dc0",
+      "candidates": [
+        "assets_transparent_png/deco_cinnabar_seal.png",
+        "assets_raw/deco_cinnabar_seal.png",
+        "deco_cinnabar_seal.png"
+      ]
+    },
+    {
+      "id": "human_male",
+      "name": "human_male",
+      "kind": "sprite",
+      "path": "res://assets/sprites/human_male.png",
+      "source": null,
+      "placeholder": true,
+      "size": [
+        64,
+        64
+      ],
+      "sha256": "d99ba33711967301",
+      "candidates": [
+        "human_male.png"
+      ]
+    },
+    {
+      "id": "human_female",
+      "name": "human_female",
+      "kind": "sprite",
+      "path": "res://assets/sprites/human_female.png",
+      "source": null,
+      "placeholder": true,
+      "size": [
+        64,
+        64
+      ],
+      "sha256": "d99ba33711967301",
+      "candidates": [
+        "human_female.png"
+      ]
+    },
+    {
+      "id": "beast_small",
+      "name": "beast_small",
+      "kind": "sprite",
+      "path": "res://assets/sprites/beast_small.png",
+      "source": null,
+      "placeholder": true,
+      "size": [
+        64,
+        64
+      ],
+      "sha256": "d99ba33711967301",
+      "candidates": [
+        "beast_small.png"
+      ]
+    },
+    {
+      "id": "beast_large",
+      "name": "beast_large",
+      "kind": "sprite",
+      "path": "res://assets/sprites/beast_large.png",
+      "source": null,
+      "placeholder": true,
+      "size": [
+        64,
+        64
+      ],
+      "sha256": "d99ba33711967301",
+      "candidates": [
+        "beast_large.png"
+      ]
+    },
+    {
+      "id": "boss",
+      "name": "boss",
+      "kind": "sprite",
+      "path": "res://assets/sprites/boss.png",
+      "source": null,
+      "placeholder": true,
+      "size": [
+        64,
+        64
+      ],
+      "sha256": "d99ba33711967301",
+      "candidates": [
+        "boss.png"
+      ]
+    },
+    {
+      "id": "elder",
+      "name": "elder",
+      "kind": "sprite",
+      "path": "res://assets/sprites/elder.png",
+      "source": null,
+      "placeholder": true,
+      "size": [
+        64,
+        64
+      ],
+      "sha256": "d99ba33711967301",
+      "candidates": [
+        "elder.png"
+      ]
+    },
+    {
+      "id": "ink_ground",
+      "name": "ink_ground",
+      "kind": "shader",
+      "path": "res://shaders/map_ground_ink.gdshader",
+      "source": "game/shaders/map_ground_ink.gdshader",
+      "placeholder": false,
+      "size": null,
+      "sha256": "97e857268e00ea19",
+      "candidates": [
+        "ink_ground.gdshader",
+        "map_ground_ink.gdshader"
+      ]
+    },
+    {
+      "id": "ink_water",
+      "name": "ink_water",
+      "kind": "shader",
+      "path": "res://shaders/ink_water.gdshader",
+      "source": null,
+      "placeholder": true,
+      "size": null,
+      "sha256": null,
+      "candidates": [
+        "ink_water.gdshader",
+        "map_water_ink.gdshader"
+      ]
+    },
+    {
+      "id": "fog_of_war",
+      "name": "fog_of_war",
+      "kind": "shader",
+      "path": "res://shaders/fog_of_war.gdshader",
+      "source": null,
+      "placeholder": true,
+      "size": null,
+      "sha256": null,
+      "candidates": [
+        "fog_of_war.gdshader",
+        "map_fog_of_war.gdshader"
+      ]
+    }
+  ]
+}
