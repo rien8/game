@@ -1,0 +1,110 @@
+extends Camera2D
+## P4.2 大地图相机：WASD / 方向键平移、滚轮缩放、边界夹取。
+##
+## 约定：
+##   * 世界坐标 = 格坐标 × 8px（TILE_PX），地图 (0,0)~(1536,1536)；
+##   * focus_on(tile_x, tile_y) 接收的是**格坐标**（与 snapshot 的 center_x/center_y 同口径），
+##     内部换算成像素；供 UI / 世界壳调用；
+##   * 缩放范围 0.25×~2.0×，默认 0.5×（= 地图 1536px 在屏幕上缩到 768px）；
+##   * 缩放或平移后都会把相机中心夹在地图纹理范围内（缩小到地图比视口还小时居中整图）。
+
+const TILE_PX := 8.0
+const PAN_SPEED := 600.0
+const ZOOM_MIN := 0.25
+const ZOOM_MAX := 2.0
+const ZOOM_STEP := 1.12
+const DEFAULT_ZOOM := 0.5
+
+## 地图像素尺寸（由 MapRenderer.setup 注入）。
+var map_size_px := Vector2(1536.0, 1536.0)
+
+var _started := false
+
+
+func _ready() -> void:
+	enabled = true
+	position_smoothing_enabled = false
+	zoom = Vector2(DEFAULT_ZOOM, DEFAULT_ZOOM)
+	_started = true
+
+
+func _process(delta: float) -> void:
+	if not _started:
+		return
+	var axis := Vector2.ZERO
+	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
+		axis.x -= 1.0
+	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
+		axis.x += 1.0
+	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
+		axis.y -= 1.0
+	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
+		axis.y += 1.0
+	if axis != Vector2.ZERO:
+		set_center_px(position + axis.normalized() * PAN_SPEED * delta)
+	else:
+		# 每帧保持边界夹取：SubViewport 尺寸变化 / 缩放后不会露出地图外。
+		set_center_px(position)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not _started or not (event is InputEventMouseButton):
+		return
+	var button := event as InputEventMouseButton
+	if not button.pressed:
+		return
+	if button.button_index == MOUSE_BUTTON_WHEEL_UP:
+		set_zoom_level(zoom.x * ZOOM_STEP)
+		get_viewport().set_input_as_handled()
+	elif button.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+		set_zoom_level(zoom.x / ZOOM_STEP)
+		get_viewport().set_input_as_handled()
+
+
+## 注入地图像素尺寸（MapRenderer.setup 调用），并立即夹取一次。
+func set_map_size(size_px: Vector2) -> void:
+	if size_px.x > 0.0 and size_px.y > 0.0:
+		map_size_px = size_px
+	set_center_px(position)
+
+
+## 聚焦到格坐标（tile_x/tile_y 可为小数；中心和 snapshot 的 center 同口径）。
+func focus_on(tile_x: float, tile_y: float, tile_px: float = TILE_PX) -> void:
+	set_center_px(Vector2(tile_x * tile_px, tile_y * tile_px))
+
+
+## 直接按像素坐标设置相机中心（会做边界夹取）。
+func set_center_px(center_px: Vector2) -> void:
+	position = clamp_to_bounds(center_px)
+
+
+## 当前缩放倍率（1.0 = 原始像素）。
+func set_zoom_level(value: float) -> void:
+	var level := clampf(value, ZOOM_MIN, ZOOM_MAX)
+	zoom = Vector2(level, level)
+	set_center_px(position)
+
+
+func get_zoom_level() -> float:
+	return zoom.x
+
+
+## 把相机中心夹到地图内：视口世界尺寸 = 视口像素尺寸 / zoom。
+func clamp_to_bounds(target: Vector2) -> Vector2:
+	var result := target
+	if not is_inside_tree():
+		return result
+	var viewport_size := get_viewport_rect().size
+	if viewport_size.x <= 0.0 or viewport_size.y <= 0.0:
+		return result
+	var visible := viewport_size / zoom.x
+	var half := visible * 0.5
+	if half.x * 2.0 >= map_size_px.x:
+		result.x = map_size_px.x * 0.5
+	else:
+		result.x = clampf(target.x, half.x, map_size_px.x - half.x)
+	if half.y * 2.0 >= map_size_px.y:
+		result.y = map_size_px.y * 0.5
+	else:
+		result.y = clampf(target.y, half.y, map_size_px.y - half.y)
+	return result

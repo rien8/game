@@ -28,10 +28,10 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-theme_override_constants/margin_left = 44
-theme_override_constants/margin_top = 24
-theme_override_constants/margin_right = 44
-theme_override_constants/margin_bottom = 24
+theme_override_constants/margin_left = 40
+theme_override_constants/margin_top = 22
+theme_override_constants/margin_right = 40
+theme_override_constants/margin_bottom = 22
 
 [node name="Layout" type="VBoxContainer" parent="Margin"]
 layout_mode = 2
@@ -84,15 +84,15 @@ text = "hash 0"
 [node name="Body" type="HBoxContainer" parent="Margin/Layout"]
 layout_mode = 2
 size_flags_vertical = 3
-theme_override_constants/separation = 16
+theme_override_constants/separation = 14
 
 [node name="StatsPanel" type="PanelContainer" parent="Margin/Layout/Body"]
+custom_minimum_size = Vector2(348, 0)
 layout_mode = 2
-size_flags_horizontal = 3
 
 [node name="StatsVBox" type="VBoxContainer" parent="Margin/Layout/Body/StatsPanel"]
 layout_mode = 2
-theme_override_constants/separation = 12
+theme_override_constants/separation = 10
 
 [node name="MapInfoLabel" type="Label" parent="Margin/Layout/Body/StatsPanel/StatsVBox"]
 layout_mode = 2
@@ -112,7 +112,7 @@ autowrap_mode = 2
 layout_mode = 2
 theme_override_colors/font_color = Color(0.607843, 0.627451, 0.65098, 0.7)
 theme_override_font_sizes/font_size = 13
-text = "「大地图」MultiMesh 渲染将在 P4.2 接入；本壳用于验证开局参数、推演与事件链路。"
+text = "大地图：WASD / 方向键平移 · 滚轮缩放（0.25×–2×）· 每格 8px。"
 autowrap_mode = 2
 
 [node name="StatsSpacer" type="Control" parent="Margin/Layout/Body/StatsPanel/StatsVBox"]
@@ -120,8 +120,22 @@ layout_mode = 2
 size_flags_vertical = 3
 mouse_filter = 2
 
+[node name="MapPanel" type="PanelContainer" parent="Margin/Layout/Body"]
+layout_mode = 2
+size_flags_horizontal = 3
+clip_contents = true
+
+[node name="MapViewportContainer" type="SubViewportContainer" parent="Margin/Layout/Body/MapPanel"]
+layout_mode = 2
+stretch = true
+
+[node name="SubViewport" type="SubViewport" parent="Margin/Layout/Body/MapPanel/MapViewportContainer"]
+handle_input_locally = false
+size = Vector2i(640, 640)
+render_target_update_mode = 4
+
 [node name="EventPanel" type="PanelContainer" parent="Margin/Layout/Body"]
-custom_minimum_size = Vector2(520, 0)
+custom_minimum_size = Vector2(352, 0)
 layout_mode = 2
 
 [node name="EventVBox" type="VBoxContainer" parent="Margin/Layout/Body/EventPanel"]

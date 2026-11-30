@@ -4,6 +4,7 @@ extends Control
 
 const Assets := preload("res://scripts/asset_manifest.gd")
 const RunCfg := preload("res://scripts/run_config.gd")
+const WORLD_MAP_SCENE := preload("res://scenes/world_map.tscn")
 
 const GOLD := Color("#D4B475")
 const PAPER := Color("#F0EBE1")
@@ -49,6 +50,7 @@ const AUTO_STEP_INTERVAL := 0.5
 const MAX_LOG_LINES := 5
 
 var _world = null
+var _map_view = null
 var _paused := false
 var _playing := false
 var _auto_accum := 0.0
@@ -64,6 +66,8 @@ var _run_summary := ""
 @onready var _hash_label: Label = $Margin/Layout/TopBar/TopHBox/HashLabel
 @onready var _map_info: Label = $Margin/Layout/Body/StatsPanel/StatsVBox/MapInfoLabel
 @onready var _run_info: Label = $Margin/Layout/Body/StatsPanel/StatsVBox/RunInfoLabel
+@onready var _map_panel: PanelContainer = $Margin/Layout/Body/MapPanel
+@onready var _map_host: SubViewport = $Margin/Layout/Body/MapPanel/MapViewportContainer/SubViewport
 @onready var _event_panel: PanelContainer = $Margin/Layout/Body/EventPanel
 @onready var _event_log: Label = $Margin/Layout/Body/EventPanel/EventVBox/EventLogLabel
 @onready var _event_divider: TextureRect = $Margin/Layout/Body/EventPanel/EventVBox/EventDivider
@@ -74,7 +78,8 @@ var _run_summary := ""
 @onready var _status: Label = $Margin/Layout/Footer/StatusLabel
 @onready var _error_dialog: AcceptDialog = $ErrorDialog
 
-var _sb_panel: StyleBox = null
+var _sb_side: StyleBox = null
+var _sb_map: StyleBox = null
 var _sb_topbar: StyleBox = null
 var _sb_btn_normal: StyleBox = null
 var _sb_btn_active: StyleBox = null
@@ -109,8 +114,32 @@ func _ready() -> void:
 	_paused = false
 	_pause_btn.text = "暂停"
 	_step1_btn.grab_focus()
+	_mount_map()
 	_refresh_all()
 	_set_status("自动推演：每 %.1f 秒 1 天，可随时暂停。" % AUTO_STEP_INTERVAL, SMOKE)
+
+
+## 把 world_map.tscn（P4.2 大地图）挂到中部 SubViewport 里，并把世界交给地图脚本。
+func _mount_map() -> void:
+	if _world == null or _map_host == null:
+		return
+	_map_view = WORLD_MAP_SCENE.instantiate()
+	if _map_view == null:
+		return
+	_map_host.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_map_host.add_child(_map_view)
+	_map_view.setup(_world)
+	_map_view.set_overlay_events(_world.events())
+	_map_view.refresh()
+	# 布局完成后让相机把整张地图框进视口（SubViewport 尺寸由容器决定）。
+	_map_panel.resized.connect(_fit_map_camera)
+	_fit_map_camera.call_deferred()
+
+
+func _fit_map_camera() -> void:
+	if _map_view == null:
+		return
+	_map_view.fit_camera_to_view()
 
 
 func _process(delta: float) -> void:
@@ -136,7 +165,8 @@ func _install_theme() -> void:
 
 
 func _cache_styles() -> void:
-	_sb_panel = _make_texture_style("panel_bg", Vector4(210, 210, 210, 210), Vector2(26, 20))
+	_sb_side = _make_side_style()
+	_sb_map = _make_map_style()
 	_sb_topbar = _make_texture_style("bar_top_hud", Vector4(40, 8, 40, 8), Vector2(22, 10))
 	_sb_btn_normal = _make_texture_style("btn_ink_normal", Vector4(30, 14, 30, 14), Vector2(16, 6))
 	_sb_btn_active = _make_texture_style("btn_ink_active", Vector4(30, 14, 30, 14), Vector2(16, 6))
@@ -173,6 +203,34 @@ func _texture_or_null(id: String) -> Texture2D:
 	if texture == null or texture == _missing_probe:
 		return null
 	return texture
+
+
+func _make_side_style() -> StyleBoxFlat:
+	# 左侧窄栏专用：玄墨底 + 细鎏金边（不用 panel_bg 的 210px 花边，避免文字压到纹样上）。
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.085, 0.098, 0.110, 0.94)
+	style.border_color = Color(GOLD.r, GOLD.g, GOLD.b, 0.55)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(6)
+	style.content_margin_left = 16.0
+	style.content_margin_top = 12.0
+	style.content_margin_right = 16.0
+	style.content_margin_bottom = 12.0
+	return style
+
+
+func _make_map_style() -> StyleBoxFlat:
+	# 地图容器：玄墨底 + 2px 鎏金边（比 panel_bg 的 210px 花边更适合大面积视口）。
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.043, 0.051, 0.059, 0.96)
+	style.border_color = Color(GOLD.r, GOLD.g, GOLD.b, 0.72)
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(4)
+	style.content_margin_left = 4.0
+	style.content_margin_top = 4.0
+	style.content_margin_right = 4.0
+	style.content_margin_bottom = 4.0
+	return style
 
 
 func _make_flat_style(fill: Color, content_pad: Vector2) -> StyleBoxFlat:
@@ -227,8 +285,9 @@ func _apply_button_skin(button: Button, primary: bool = false) -> void:
 func _apply_styles() -> void:
 	_background.color = Color(0.045, 0.055, 0.065, 1.0)
 	_topbar.add_theme_stylebox_override("panel", _sb_topbar)
-	_event_panel.add_theme_stylebox_override("panel", _sb_panel)
-	$Margin/Layout/Body/StatsPanel.add_theme_stylebox_override("panel", _sb_panel)
+	_event_panel.add_theme_stylebox_override("panel", _sb_side)
+	$Margin/Layout/Body/StatsPanel.add_theme_stylebox_override("panel", _sb_side)
+	_map_panel.add_theme_stylebox_override("panel", _sb_map)
 
 	for label in [_date_label, _pop_label, _res_label, _fate_label]:
 		label.add_theme_font_size_override("font_size", 16)
@@ -299,6 +358,15 @@ func _advance(days: int) -> void:
 		if not error_text.is_empty():
 			_push_log("推进失败：%s" % error_text)
 	_refresh_all()
+	_refresh_map()
+
+
+## 每次 step 之后重建大地图（地块 / 灵气 / 迷雾 / 实体 / 领土），并转交事件给事件层。
+func _refresh_map() -> void:
+	if _map_view == null or _world == null:
+		return
+	_map_view.set_overlay_events(_world.events())
+	_map_view.refresh()
 
 
 func _append_events() -> void:

@@ -1,0 +1,40 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/map_renderer.gd" id="1_map"]
+[ext_resource type="Script" path="res://scripts/map_camera.gd" id="2_cam"]
+
+[node name="WorldMap" type="Node2D"]
+script = ExtResource("1_map")
+
+[node name="GroundLayer" type="Node2D" parent="."]
+
+[node name="GroundSprite" type="Sprite2D" parent="GroundLayer"]
+texture_filter = 1
+centered = false
+scale = Vector2(8, 8)
+
+[node name="TerritoryLayer" type="Node2D" parent="."]
+
+[node name="EntityLayer" type="Node2D" parent="."]
+
+[node name="BeastMesh" type="MultiMeshInstance2D" parent="EntityLayer"]
+
+[node name="HumanMesh" type="MultiMeshInstance2D" parent="EntityLayer"]
+
+[node name="SettlementMarkers" type="Node2D" parent="EntityLayer"]
+
+[node name="OverlayLayer" type="Node2D" parent="."]
+
+[node name="FogLayer" type="Node2D" parent="."]
+
+[node name="FogSprite" type="Sprite2D" parent="FogLayer"]
+texture_filter = 2
+centered = false
+scale = Vector2(8, 8)
+
+[node name="FrameLayer" type="Node2D" parent="."]
+
+[node name="MapFrame" type="Line2D" parent="FrameLayer"]
+
+[node name="MapCamera" type="Camera2D" parent="."]
+script = ExtResource("2_cam")
