@@ -6,6 +6,8 @@
 //
 // Later phases extend this file with run/matrix/bench/idle/data_check (P1.8).
 
+#include "base/hash.h"
+#include "data_check.h"
 #include "world/world_map.h"
 
 #include <bit>
@@ -20,44 +22,16 @@
 
 namespace {
 
-constexpr std::string_view CLI_VERSION = "0.2.0-p0";
-
-// FNV-1a 64-bit: stable, endianness-agnostic for the values we feed it.
-class Hash64 {
-public:
-	void bytes(const void* data, size_t size) noexcept {
-		const auto* ptr = static_cast<const unsigned char*>(data);
-		for (size_t i = 0; i < size; ++i) {
-			m_state ^= static_cast<uint64_t>(ptr[i]);
-			m_state *= PRIME;
-		}
-	}
-
-	template <typename T>
-	void value(const T& raw) noexcept {
-		bytes(&raw, sizeof(T));
-	}
-
-	void unsigned_value(uint64_t raw) noexcept {
-		bytes(&raw, sizeof(raw));
-	}
-
-	[[nodiscard]] uint64_t digest() const noexcept { return m_state; }
-
-private:
-	static constexpr uint64_t BASIS = 1469598103934665603ull;
-	static constexpr uint64_t PRIME = 1099511628211ull;
-	uint64_t m_state = BASIS;
-};
+constexpr std::string_view CLI_VERSION = "0.3.0-p1.1";
 
 [[nodiscard]] uint64_t hash_map(const core::world::WorldMap& world) noexcept {
-	Hash64 hasher;
-	hasher.unsigned_value(static_cast<uint64_t>(world.width()));
-	hasher.unsigned_value(static_cast<uint64_t>(world.height()));
-	hasher.unsigned_value(world.seed());
+	core::StableHash hasher;
+	hasher.u64(static_cast<uint64_t>(world.width()));
+	hasher.u64(static_cast<uint64_t>(world.height()));
+	hasher.u64(world.seed());
 
 	const auto tiles = world.tiles();
-	hasher.unsigned_value(static_cast<uint64_t>(tiles.size()));
+	hasher.u64(static_cast<uint64_t>(tiles.size()));
 	for (const core::world::MapTile& tile : tiles) {
 		hasher.value(static_cast<uint8_t>(tile.biome));
 		hasher.value(static_cast<uint8_t>(tile.settlement));
@@ -76,7 +50,7 @@ private:
 	}
 
 	const auto props = world.props();
-	hasher.unsigned_value(static_cast<uint64_t>(props.size()));
+	hasher.u64(static_cast<uint64_t>(props.size()));
 	for (const core::world::MapPropInstance& prop : props) {
 		hasher.value(static_cast<uint8_t>(prop.kind));
 		hasher.value(prop.anchor_tx);
@@ -88,7 +62,7 @@ private:
 	}
 
 	const auto land = world.main_land_mask();
-	hasher.unsigned_value(static_cast<uint64_t>(land.size()));
+	hasher.u64(static_cast<uint64_t>(land.size()));
 	hasher.bytes(land.data(), land.size());
 
 	return hasher.digest();
@@ -243,7 +217,7 @@ struct DumpOptions {
 
 [[nodiscard]] uint32_t run_version() {
 	std::println("sim_cli {} (sandbox-sim chieftain rewrite)", CLI_VERSION);
-	std::println("commands: version | dump-tiles");
+	std::println("commands: version | dump-tiles | data_check");
 	return 0;
 }
 
@@ -251,7 +225,7 @@ struct DumpOptions {
 
 int main(int argc, char** argv) {
 	if (argc < 2) {
-		std::println(stderr, "usage: sim_cli <version|dump-tiles> [options]");
+		std::println(stderr, "usage: sim_cli <version|dump-tiles|data_check> [options]");
 		return 2;
 	}
 	const std::string_view command{argv[1]};
@@ -261,7 +235,20 @@ int main(int argc, char** argv) {
 	if (command == "dump-tiles") {
 		return run_dump_tiles(argc, argv);
 	}
+	if (command == "data_check") {
+		bool dump_catalog = false;
+		for (int i = 2; i < argc; ++i) {
+			const std::string_view option{argv[i]};
+			if (option == "--dump") {
+				dump_catalog = true;
+			} else {
+				std::println(stderr, "[data_check] unknown argument '{}'", option);
+				return 2;
+			}
+		}
+		return cli::run_data_check(dump_catalog);
+	}
 	std::println(stderr, "unknown command '{}'", command);
-	std::println(stderr, "usage: sim_cli <version|dump-tiles> [options]");
+	std::println(stderr, "usage: sim_cli <version|dump-tiles|data_check> [options]");
 	return 2;
 }

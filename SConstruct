@@ -113,13 +113,17 @@ Default(unit_tests)
 # 3. Native CLI -> build/bin/sim_cli[_dbg].exe
 # ---------------------------------------------------------------------------
 if build_cli:
-	cli_obj = sim_env.Object(
-		target=f"#/build/obj/sim_cli_{target}/main",
-		source=File("tests/sim_cli/main.cpp"),
-	)
+	cli_sources = sorted(sim_env.Glob("tests/sim_cli/*.cpp"), key=lambda node: str(node))
+	cli_objs = [
+		sim_env.Object(
+			target=f"#/build/obj/sim_cli_{target}/{os.path.splitext(os.path.basename(str(src)))[0]}",
+			source=src,
+		)
+		for src in cli_sources
+	]
 	sim_cli = sim_env.Program(
 		target=f"#/build/bin/sim_cli{variant_suffix}",
-		source=[cli_obj, core_lib],
+		source=[*cli_objs, core_lib],
 	)
 	Default(sim_cli)
 
