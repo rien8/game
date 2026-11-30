@@ -8,6 +8,51 @@
 
 namespace core::map {
 
+const MapTile& MapWorld::tile_at(int32_t tx, int32_t ty) const noexcept {
+	static constexpr MapTile FALLBACK_TILE{};
+	if (m_tiles.empty() || m_width == 0 || m_height == 0) {
+		return FALLBACK_TILE;
+	}
+	const uint32_t cx = static_cast<uint32_t>(std::clamp(tx, 0, static_cast<int32_t>(m_width) - 1));
+	const uint32_t cy = static_cast<uint32_t>(std::clamp(ty, 0, static_cast<int32_t>(m_height) - 1));
+	return m_tiles[detail::tile_idx(cx, cy, m_width)];
+}
+
+std::span<const uint8_t> MapWorld::main_land_mask() const noexcept {
+	if (m_land_mask_dirty && !m_tiles.empty() && m_width > 0 && m_height > 0) {
+		uint32_t ignored_min = 0;
+		(void)detail::compute_main_land_mask(m_tiles, m_width, m_height, m_land_mask, &ignored_min);
+		m_land_mask_dirty = false;
+	}
+	return m_land_mask;
+}
+
+void MapWorld::rebuild_near_vein_mask() noexcept {
+	m_near_vein_mask.assign(m_tiles.size(), 0u);
+	if (m_width == 0 || m_height == 0) {
+		return;
+	}
+	for (uint32_t y = 0; y < m_height; ++y) {
+		for (uint32_t x = 0; x < m_width; ++x) {
+			if ((m_tiles[detail::tile_idx(x, y, m_width)].surface_flags & SurfaceFlag::SPIRIT_VEIN) == 0u) {
+				continue;
+			}
+			for (int32_t dy = -3; dy <= 3; ++dy) {
+				for (int32_t dx = -3; dx <= 3; ++dx) {
+					if (dx * dx + dy * dy > 9) {
+						continue;
+					}
+					const int32_t nx = static_cast<int32_t>(x) + dx;
+					const int32_t ny = static_cast<int32_t>(y) + dy;
+					if (detail::in_bounds(nx, ny, m_width, m_height)) {
+						m_near_vein_mask[detail::tile_idx(static_cast<uint32_t>(nx), static_cast<uint32_t>(ny), m_width)] = 1u;
+					}
+				}
+			}
+		}
+	}
+}
+
 void MapWorld::mark_tile_dirty(uint32_t tx, uint32_t ty, bool prop_changed) noexcept {
 	++m_revisions.terrain_revision;
 	const uint32_t chunks_x = std::max(1u, (m_width + CHUNK_SIZE - 1u) / CHUNK_SIZE);
@@ -16,16 +61,21 @@ void MapWorld::mark_tile_dirty(uint32_t tx, uint32_t ty, bool prop_changed) noex
 	const uint32_t bit = cy * chunks_x + cx;
 	if (bit < 64u) {
 		m_revisions.dirty_chunk_mask |= (1ull << bit);
+	} else {
+		m_revisions.dirty_chunks_truncated = true;
 	}
 	if (prop_changed) {
 		m_props_dirty = true;
+		++m_revisions.prop_revision;
 	}
 }
 
 void MapWorld::mark_all_dirty() noexcept {
 	++m_revisions.terrain_revision;
 	m_revisions.dirty_chunk_mask = ~0ull;
+	m_revisions.dirty_chunks_truncated = false;
 	m_props_dirty = true;
+	++m_revisions.prop_revision;
 }
 
 void MapWorld::push_change(
@@ -56,6 +106,7 @@ void MapWorld::push_change(
 uint64_t MapWorld::consume_dirty_chunks() noexcept {
 	const uint64_t mask = m_revisions.dirty_chunk_mask;
 	m_revisions.dirty_chunk_mask = 0;
+	m_revisions.dirty_chunks_truncated = false;
 	return mask;
 }
 
@@ -65,7 +116,7 @@ std::vector<MapChangeRecord> MapWorld::pop_change_logs() noexcept {
 	return out;
 }
 
-void MapWorld::rebuild_props() noexcept {
+void MapWorld::rebuild_props() const noexcept {
 	m_props.clear();
 	m_props_dirty = false;
 	if (m_width == 0 || m_height == 0) {
@@ -198,8 +249,6 @@ void MapWorld::rebuild_props() noexcept {
 		}
 		return a.world_x < b.world_x;
 	});
-
-	++m_revisions.prop_revision;
 }
 
 MapSummaryStats MapWorld::summary_stats() const noexcept {
@@ -233,12 +282,9 @@ MapSummaryStats MapWorld::summary_stats() const noexcept {
 
 	if (!m_tiles.empty()) {
 		std::vector<uint8_t> tmp_mask;
-		st.main_land_ratio = detail::compute_main_land_mask(m_tiles, m_width, m_height, tmp_mask);
-
-		// 计算当前最小陆地生态连通域面积（只读）
-		std::vector<MapTile> copy_tiles = m_tiles;
-		const auto patch_res = detail::merge_small_biome_patches(copy_tiles, m_width, m_height, 1u, 1u);
-		st.min_land_patch_tiles = patch_res.min_land_patch_tiles;
+		uint32_t min_patch = 0;
+		st.main_land_ratio = detail::compute_main_land_mask(m_tiles, m_width, m_height, tmp_mask, &min_patch);
+		st.min_land_patch_tiles = min_patch;
 	}
 	return st;
 }
@@ -272,6 +318,7 @@ std::string_view MapWorld::change_reason_name(MapChangeReason r) noexcept {
 		case MapChangeReason::ActivityPressure: return "人兽活动";
 		case MapChangeReason::SettlementFounded: return "聚落兴起";
 		case MapChangeReason::SettlementUpgraded: return "聚落扩建";
+		case MapChangeReason::SettlementDowngraded: return "聚落缩减";
 		case MapChangeReason::SettlementRuined: return "部落灭绝破败";
 		case MapChangeReason::SettlementAssimilated: return "废墟风化归还自然";
 		case MapChangeReason::DivineIntervention: return "天道干预";

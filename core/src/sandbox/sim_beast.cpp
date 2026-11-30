@@ -13,6 +13,7 @@ void WorldSim::step_beasts() noexcept {
 	detail::Rng rng{.state = m_rng_state};
 	const uint32_t w = m_width;
 	const uint32_t h = m_height;
+	const auto tiles = m_map.tiles();
 	const uint32_t gw = (w + detail::GRID_CELL_SIZE - 1u) >> detail::GRID_CELL_SHIFT;
 	const uint32_t gh = (h + detail::GRID_CELL_SIZE - 1u) >> detail::GRID_CELL_SHIFT;
 	const detail::SpatialGridView human_grid{
@@ -69,7 +70,7 @@ void WorldSim::step_beasts() noexcept {
 
 		const int32_t tx = std::clamp(static_cast<int32_t>(b.x), 0, static_cast<int32_t>(w) - 1);
 		const int32_t ty = std::clamp(static_cast<int32_t>(b.y), 0, static_cast<int32_t>(h) - 1);
-		Tile& tile = m_tiles[detail::tile_index(tx, ty, w)];
+		const core::map::MapTile& tile = tiles[detail::tile_index(tx, ty, w)];
 
 		if (b.species == BeastSpecies::Herbivore) {
 			// 食草异兽
@@ -104,15 +105,14 @@ void WorldSim::step_beasts() noexcept {
 			if (threat_pred >= 0) {
 				b.state = BeastState::Flee;
 				const Beast& pred = m_beasts[static_cast<size_t>(threat_pred)];
-				detail::move_with_sliding(b.x, b.y, b.facing, b.x - pred.x, b.y - pred.y, 0.27f, w, h, m_tiles);
+				detail::move_with_sliding(b.x, b.y, b.facing, b.x - pred.x, b.y - pred.y, 0.27f, w, h, tiles);
 			} else if (b.hunger < 72.0f) {
 				b.state = BeastState::Graze;
-				if (tile.food >= 8.0f) {
-					const float eat = std::min(3.5f, tile.food);
-					tile.food -= eat;
+				if (tile.herb_food >= 8.0f) {
+					const float eat = m_map.consume_herb_food(tx, ty, 3.5f);
 					b.hunger = std::min(100.0f, b.hunger + eat * 5.0f);
 				} else {
-					// 每 10 Tick 重搜一次高灵高食格
+					// 每 10 Tick 重搜一次高灵高草格
 					if (((m_tick_count + b.id) % 10u) == 0u || detail::dist_sq(b.x, b.y, b.target_x, b.target_y) < 1.2f) {
 						float best_score = -1e9f;
 						int32_t best_x = tx;
@@ -125,11 +125,11 @@ void WorldSim::step_beasts() noexcept {
 								if (!detail::in_bounds(nx, ny, w, h)) {
 									continue;
 								}
-								const Tile& nt = m_tiles[detail::tile_index(nx, ny, w)];
-								if (nt.terrain == Terrain::Water) {
+								const core::map::MapTile& nt = tiles[detail::tile_index(nx, ny, w)];
+								if (nt.biome == core::map::Biome::Water) {
 									continue;
 								}
-								const float score = nt.food + nt.qi * 0.45f - nt.blight * 0.8f;
+								const float score = nt.herb_food + nt.qi * 0.45f - nt.blight * 0.8f;
 								if (score > best_score) {
 									best_score = score;
 									best_x = nx;
@@ -140,7 +140,7 @@ void WorldSim::step_beasts() noexcept {
 						b.target_x = static_cast<float>(best_x) + 0.5f;
 						b.target_y = static_cast<float>(best_y) + 0.5f;
 					}
-					detail::move_with_sliding(b.x, b.y, b.facing, b.target_x - b.x, b.target_y - b.y, 0.20f, w, h, m_tiles);
+					detail::move_with_sliding(b.x, b.y, b.facing, b.target_x - b.x, b.target_y - b.y, 0.20f, w, h, tiles);
 				}
 			} else {
 				b.state = BeastState::Patrol;
@@ -148,7 +148,7 @@ void WorldSim::step_beasts() noexcept {
 					b.target_x = std::clamp(b.home_x + rng.range_f32(-12.0f, 12.0f), 1.0f, static_cast<float>(w) - 2.0f);
 					b.target_y = std::clamp(b.home_y + rng.range_f32(-12.0f, 12.0f), 1.0f, static_cast<float>(h) - 2.0f);
 				}
-				detail::move_with_sliding(b.x, b.y, b.facing, b.target_x - b.x, b.target_y - b.y, 0.16f, w, h, m_tiles);
+				detail::move_with_sliding(b.x, b.y, b.facing, b.target_x - b.x, b.target_y - b.y, 0.16f, w, h, tiles);
 			}
 
 			// 食草异兽缓慢繁衍
@@ -204,12 +204,14 @@ void WorldSim::step_beasts() noexcept {
 			push_event(EventType::AncientYaoBorn, b.id, 0, b.yao_prefix_id, b.species_name_id, b.x, b.y);
 		}
 
-		const float speed = b.is_ancient_yao ? 0.27f : 0.25f;
+		// 掠食速度必须高于猎物逃跑速度（食草兽 0.27 / 人族 0.275），否则永远追不上，
+		// 会导致捕食者在长跑中饿死或被反向围猎至灭绝。
+		const float speed = b.is_ancient_yao ? 0.31f : 0.29f;
 		const float atk_dmg = b.is_ancient_yao ? 45.0f : 28.0f;
 		const uint16_t atk_cd = b.is_ancient_yao ? 12u : 15u;
 
 		if (b.state == BeastState::Flee && !b.is_ancient_yao) {
-			detail::move_with_sliding(b.x, b.y, b.facing, b.home_x - b.x, b.home_y - b.y, speed * 1.1f, w, h, m_tiles);
+			detail::move_with_sliding(b.x, b.y, b.facing, b.home_x - b.x, b.home_y - b.y, speed * 1.1f, w, h, tiles);
 			if (b.hp >= b.max_hp * 0.55f || detail::dist_sq(b.x, b.y, b.home_x, b.home_y) < 4.0f) {
 				b.state = BeastState::Patrol;
 			}
@@ -254,7 +256,7 @@ void WorldSim::step_beasts() noexcept {
 			b.state = BeastState::Hunt;
 			Human& victim = m_humans[static_cast<size_t>(target_human_idx)];
 			if (best_h_d2 > 1.4f * 1.4f) {
-				detail::move_with_sliding(b.x, b.y, b.facing, victim.x - b.x, victim.y - b.y, speed, w, h, m_tiles);
+				detail::move_with_sliding(b.x, b.y, b.facing, victim.x - b.x, victim.y - b.y, speed, w, h, tiles);
 			} else {
 				b.facing = detail::facing_from_delta(victim.x - b.x, victim.y - b.y, b.facing);
 				if (b.attack_cooldown == 0) {
@@ -264,9 +266,11 @@ void WorldSim::step_beasts() noexcept {
 						kill_human(victim);
 						b.hunger = std::min(100.0f, b.hunger + 35.0f);
 						++b.kills;
-						tile.blight = std::min(100.0f, tile.blight + 6.0f);
 						if (b.is_ancient_yao && (b.kills % 8u) == 0u) {
-							push_event(EventType::AncientYaoKill, b.id, victim.tribe_id, b.kills, b.yao_prefix_id, b.x, b.y);
+							// param_b 打包 名号前缀 << 8 | 物种，供《大荒纪事》还原完整妖名
+							const uint32_t yao_name = (static_cast<uint32_t>(b.yao_prefix_id) << 8u)
+								| static_cast<uint32_t>(b.species_name_id);
+							push_event(EventType::AncientYaoKill, b.id, victim.tribe_id, b.kills, yao_name, b.x, b.y);
 						}
 					}
 				}
@@ -275,7 +279,7 @@ void WorldSim::step_beasts() noexcept {
 			b.state = BeastState::Hunt;
 			Beast& prey = m_beasts[static_cast<size_t>(target_herb_idx)];
 			if (best_b_d2 > 1.4f * 1.4f) {
-				detail::move_with_sliding(b.x, b.y, b.facing, prey.x - b.x, prey.y - b.y, speed, w, h, m_tiles);
+				detail::move_with_sliding(b.x, b.y, b.facing, prey.x - b.x, prey.y - b.y, speed, w, h, tiles);
 			} else {
 				b.facing = detail::facing_from_delta(prey.x - b.x, prey.y - b.y, b.facing);
 				if (b.attack_cooldown == 0) {
@@ -289,11 +293,47 @@ void WorldSim::step_beasts() noexcept {
 			}
 		} else if (b.raid_active) {
 			b.state = BeastState::Hunt;
-			detail::move_with_sliding(b.x, b.y, b.facing, b.target_x - b.x, b.target_y - b.y, speed, w, h, m_tiles);
+			detail::move_with_sliding(b.x, b.y, b.facing, b.target_x - b.x, b.target_y - b.y, speed, w, h, tiles);
 			if (detail::dist_sq(b.x, b.y, b.target_x, b.target_y) < 9.0f) {
 				b.raid_active = false;
 				b.home_x = b.x;
 				b.home_y = b.y;
+			}
+		} else if (b.hunger < 55.0f) {
+			// 无活体猎物时，前往高肉食储量的森林/山地觅食保底
+			b.state = BeastState::Graze;
+			if (tile.meat_food >= 6.0f) {
+				const float eat = m_map.consume_meat_food(tx, ty, 8.0f);
+				b.hunger = std::min(100.0f, b.hunger + eat * 4.5f);
+			} else {
+				if (((m_tick_count + b.id) % 10u) == 0u || detail::dist_sq(b.x, b.y, b.target_x, b.target_y) < 1.2f) {
+					float best_score = -1e9f;
+					int32_t best_x = tx;
+					int32_t best_y = ty;
+					constexpr int32_t R = 12;
+					for (int32_t dy = -R; dy <= R; dy += 4) {
+						for (int32_t dx = -R; dx <= R; dx += 4) {
+							const int32_t nx = tx + dx;
+							const int32_t ny = ty + dy;
+							if (!detail::in_bounds(nx, ny, w, h)) {
+								continue;
+							}
+							const core::map::MapTile& nt = tiles[detail::tile_index(nx, ny, w)];
+							if (nt.biome == core::map::Biome::Water) {
+								continue;
+							}
+							const float score = nt.meat_food - nt.blight * 0.4f;
+							if (score > best_score) {
+								best_score = score;
+								best_x = nx;
+								best_y = ny;
+							}
+						}
+					}
+					b.target_x = static_cast<float>(best_x) + 0.5f;
+					b.target_y = static_cast<float>(best_y) + 0.5f;
+				}
+				detail::move_with_sliding(b.x, b.y, b.facing, b.target_x - b.x, b.target_y - b.y, speed * 0.85f, w, h, tiles);
 			}
 		} else {
 			b.state = BeastState::Patrol;
@@ -301,7 +341,7 @@ void WorldSim::step_beasts() noexcept {
 				b.target_x = std::clamp(b.home_x + rng.range_f32(-18.0f, 18.0f), 1.0f, static_cast<float>(w) - 2.0f);
 				b.target_y = std::clamp(b.home_y + rng.range_f32(-18.0f, 18.0f), 1.0f, static_cast<float>(h) - 2.0f);
 			}
-			detail::move_with_sliding(b.x, b.y, b.facing, b.target_x - b.x, b.target_y - b.y, speed * 0.72f, w, h, m_tiles);
+			detail::move_with_sliding(b.x, b.y, b.facing, b.target_x - b.x, b.target_y - b.y, speed * 0.72f, w, h, tiles);
 		}
 
 		// 凶兽极缓慢繁衍

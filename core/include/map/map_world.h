@@ -31,7 +31,12 @@ public:
 		bool large = false
 	) noexcept;
 	[[nodiscard]] std::expected<void, MapError> upgrade_settlement(int32_t tx, int32_t ty) noexcept;
+	[[nodiscard]] std::expected<void, MapError> downgrade_settlement(int32_t tx, int32_t ty) noexcept;
 	[[nodiscard]] std::expected<void, MapError> mark_settlement_extinct(int32_t tx, int32_t ty) noexcept;
+
+	// 人兽觅食消耗接口（返回实际消耗量）
+	[[nodiscard]] float consume_herb_food(int32_t tx, int32_t ty, float requested) noexcept;
+	[[nodiscard]] float consume_meat_food(int32_t tx, int32_t ty, float requested) noexcept;
 
 	// 人兽活动、天道干预与灾异接口
 	[[nodiscard]] std::expected<void, MapError> apply_activity_pressure(
@@ -62,7 +67,16 @@ public:
 	}
 
 	[[nodiscard]] std::span<const MapTile> tiles() const noexcept { return m_tiles; }
-	[[nodiscard]] std::span<const MapPropInstance> props() const noexcept { return m_props; }
+	// 主陆掩码按需重建：水陆分布变化后不会立刻全图 BFS，而是下次查询时刷新。
+	// 返回的 span 在下一次水陆变化 + 查询之前有效。
+	[[nodiscard]] std::span<const uint8_t> main_land_mask() const noexcept;
+	[[nodiscard]] const MapTile& tile_at(int32_t tx, int32_t ty) const noexcept;
+	[[nodiscard]] std::span<const MapPropInstance> props() const noexcept {
+		if (m_props_dirty) {
+			rebuild_props();
+		}
+		return m_props;
+	}
 	[[nodiscard]] MapRevisions revisions() const noexcept { return m_revisions; }
 	[[nodiscard]] uint64_t consume_dirty_chunks() noexcept;
 	[[nodiscard]] std::vector<MapChangeRecord> pop_change_logs() noexcept;
@@ -73,7 +87,8 @@ public:
 	[[nodiscard]] static std::string_view change_reason_name(MapChangeReason r) noexcept;
 
 private:
-	void rebuild_props() noexcept;
+	void rebuild_props() const noexcept;
+	void rebuild_near_vein_mask() noexcept;
 	void mark_tile_dirty(uint32_t tx, uint32_t ty, bool prop_changed) noexcept;
 	void mark_all_dirty() noexcept;
 	void push_change(
@@ -102,13 +117,15 @@ private:
 	PcgMapConfig m_cfg{};
 
 	MapRevisions m_revisions{};
-	bool m_props_dirty = false;
+	mutable bool m_props_dirty = false;
 
 	std::vector<MapTile> m_tiles;
-	std::vector<MapPropInstance> m_props;
+	mutable std::vector<MapPropInstance> m_props;
 	std::vector<MapChangeRecord> m_change_logs;
 	std::vector<float> m_blight_scratch;
-	std::vector<uint8_t> m_land_mask;
+	mutable std::vector<uint8_t> m_land_mask;
+	mutable bool m_land_mask_dirty = false;
+	std::vector<uint8_t> m_near_vein_mask;
 };
 
 } // namespace core::map

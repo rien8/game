@@ -60,20 +60,44 @@ void fragment() {
 	float flags = floor(v_custom.a * 16.0 + 0.5);
 
 	if (use_external_texture) {
-		float frame = mod(floor(TIME * anim_fps + phase), float(sheet_cols_frames));
-		float variant_offset = 0.0;
-		if (abs(type_idx - 1.0) < 0.5) {
-			variant_offset = float(sheet_rows_per_variant);
-		} else if (abs(type_idx - 3.0) < 0.5) {
-			variant_offset = float(sheet_rows_per_variant);
-		} else if (abs(type_idx - 4.0) < 0.5) {
-			variant_offset = float(sheet_rows_per_variant * 2);
+		float fps = anim_fps;
+		if (abs(action_type - 2.0) < 0.5) {
+			fps = anim_fps * 1.8;
+		} else if (abs(action_type - 4.0) < 0.5) {
+			fps = anim_fps * 0.65;
 		}
-		float row = variant_offset + clamp(facing_idx, 0.0, float(sheet_rows_per_variant - 1));
+		float frame = mod(floor(TIME * fps + phase), float(sheet_cols_frames));
+		// 4x4 动作行映射：0=行走, 1=采集(Forage), 2=逃跑(Flee), 3=祭祀(Ritual)
+		float row = 0.0;
+		if (abs(action_type - 1.0) < 0.5) {
+			row = 1.0;
+		} else if (abs(action_type - 2.0) < 0.5) {
+			row = 2.0;
+		} else if (abs(action_type - 4.0) < 0.5) {
+			row = 3.0;
+		}
 		vec2 cell_size = vec2(1.0 / float(sheet_cols_frames), 1.0 / max(total_sheet_rows, 1.0));
 		vec2 atlas_uv = vec2(frame, row) * cell_size + UV * cell_size;
 		vec4 tex_col = texture(TEXTURE, atlas_uv);
-		COLOR = tex_col * COLOR;
+
+		// 保留水墨立绘本色，叠加轻度部族色微染与脚底氏族标识环
+		vec3 tint_rgb = mix(tex_col.rgb, tex_col.rgb * COLOR.rgb, 0.22);
+		if (abs(action_type - 2.0) < 0.5) {
+			tint_rgb = mix(tint_rgb, vec3(0.784, 0.294, 0.192), 0.26 + 0.14 * sin(TIME * 14.0 + phase));
+		} else if (abs(action_type - 4.0) < 0.5) {
+			tint_rgb = mix(tint_rgb, vec3(0.831, 0.706, 0.459), 0.20);
+		}
+		if (mod(floor(flags / 8.0), 2.0) >= 1.0) {
+			tint_rgb = mix(tint_rgb, vec3(0.831, 0.706, 0.459), 0.25);
+		}
+
+		// 脚底氏族色环
+		vec2 ring_p = (UV - vec2(0.5, 0.86)) * vec2(1.0, 2.2);
+		float ring_d = abs(length(ring_p) - 0.26);
+		float ring_a = (1.0 - smoothstep(0.02, 0.07, ring_d)) * 0.85;
+		vec3 final_rgb = mix(tint_rgb, COLOR.rgb, ring_a * (1.0 - tex_col.a * 0.65));
+		float final_a = max(tex_col.a, ring_a) * COLOR.a;
+		COLOR = vec4(final_rgb, final_a);
 	} else {
 		vec2 p = UV * 2.0 - 1.0;
 		float dist = length(p);

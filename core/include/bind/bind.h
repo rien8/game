@@ -59,7 +59,6 @@ private:
 	[[nodiscard]] String format_yao_name(uint16_t p_prefix_id, uint8_t p_species_id) const;
 
 	core::WorldSim m_sim{};
-	core::map::MapWorld m_map{};
 	String m_last_error{};
 	PackedByteArray m_terrain_buf{};
 	PackedByteArray m_overlay_buf{};

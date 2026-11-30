@@ -8,6 +8,7 @@ const ZOOM_CLOSEUP_THRESHOLD := 1.15
 const ACTION_FORAGE := 1
 const ACTION_FLEE := 2
 const ACTION_RITUAL := 4
+const DEFAULT_HUMAN_SHEET := preload("res://assets/sprites/human_4x4_sheet.png")
 
 @export_group("External SpriteSheet Slots (Optional)")
 @export var human_spritesheet: Texture2D = null
@@ -73,7 +74,8 @@ class MacroLodOverlay:
 			draw_arc(center, radius, 0.0, TAU, 24, Color(cinnabar.r, cinnabar.g, cinnabar.b, alpha), 1.8)
 
 func setup() -> void:
-	_init_mm(human_multimesh, 1200, human_spritesheet, 8.0)
+	var h_tex: Texture2D = human_spritesheet if human_spritesheet != null else DEFAULT_HUMAN_SHEET
+	_init_mm(human_multimesh, 1200, h_tex, 4.0)
 	_init_mm(beast_multimesh, 256, beast_spritesheet, 12.0)
 	_init_mm(totem_multimesh, 32, totem_spritesheet, 4.0)
 	_ensure_lod_nodes()
@@ -126,7 +128,8 @@ func _init_mm(mm_inst: MultiMeshInstance2D, max_count: int, ext_tex: Texture2D, 
 	mm.use_colors = true
 	mm.use_custom_data = true
 	var qm := QuadMesh.new()
-	qm.size = Vector2(TILE_PX, TILE_PX)
+	var quad_sz := 28.0 if ext_tex != null else TILE_PX
+	qm.size = Vector2(quad_sz, quad_sz)
 	mm.mesh = qm
 	mm.instance_count = max_count
 	mm.visible_instance_count = 0
@@ -135,7 +138,8 @@ func _init_mm(mm_inst: MultiMeshInstance2D, max_count: int, ext_tex: Texture2D, 
 	if ext_tex != null:
 		mm_inst.texture = ext_tex
 	if mm_inst.material is ShaderMaterial:
-		var mat := mm_inst.material as ShaderMaterial
+		var mat := mm_inst.material.duplicate() as ShaderMaterial
+		mm_inst.material = mat
 		mat.set_shader_parameter("use_external_texture", ext_tex != null)
 		mat.set_shader_parameter("sheet_cols_frames", sheet_cols_frames)
 		mat.set_shader_parameter("sheet_rows_per_variant", sheet_rows_per_variant)

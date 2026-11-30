@@ -19,9 +19,11 @@ var _active_power: int = -1
 var _active_map_tool: int = 0
 var _sim_accumulator: float = 0.0
 var _overlay_frame_counter: int = 0
+var _follow_selected: bool = false
 
 func _ready() -> void:
 	_connect_signals()
+	entity_renderer.setup()
 	_start_new_world(42)
 
 func _connect_signals() -> void:
@@ -46,7 +48,19 @@ func _connect_signals() -> void:
 		_start_new_world(0)
 	)
 	chronicle.jump_to_tile.connect(func(tx: float, ty: float) -> void:
+		_follow_selected = false
+		camera_rig.clear_follow()
 		camera_rig.focus_tile(tx, ty)
+	)
+	inspector.follow_toggled.connect(func(enabled: bool) -> void:
+		_follow_selected = enabled
+		if not enabled:
+			camera_rig.clear_follow()
+	)
+	inspector.closed.connect(func() -> void:
+		_follow_selected = false
+		camera_rig.clear_follow()
+		cursor.has_selection = false
 	)
 
 func _start_new_world(seed_val: int) -> void:
@@ -54,11 +68,15 @@ func _start_new_world(seed_val: int) -> void:
 	map_renderer.setup(MAP_W, MAP_H)
 	map_renderer.refresh_from_bridge(bridge)
 	map_renderer.refresh_overlay(bridge)
+	entity_renderer.update_entities(bridge.get_entity_render_data(1.0))
+	entity_renderer.update_tribes(bridge.get_tribe_render_data())
 	chronicle.clear_logs()
 	inspector.clear_selection()
 	hud.reset_for_new_world()
 	_sim_accumulator = 0.0
 	_active_power = -1
+	_follow_selected = false
+	camera_rig.clear_follow()
 	cursor.active_power = -1
 	cursor.has_selection = false
 
@@ -81,6 +99,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				KEY_E:
 					_active_power = -1 if _active_power == 1 else 1
 					cursor.active_power = _active_power
+				KEY_R:
+					_active_power = -1 if _active_power == 2 else 2
+					cursor.active_power = _active_power
 				KEY_ESCAPE:
 					_active_power = -1
 					cursor.active_power = -1
@@ -95,15 +116,46 @@ func _unhandled_input(event: InputEvent) -> void:
 			var tx := int(floor(world_px.x / 16.0))
 			var ty := int(floor(world_px.y / 16.0))
 			if _active_power >= 0:
-				var ok := bridge.pcg_cast_divine(mini(_active_power, 1), tx, ty)
+				var ok := bridge.cast_power(_active_power, tx, ty)
 				if ok:
 					map_renderer.refresh_from_bridge(bridge)
 					map_renderer.refresh_overlay(bridge)
 					hud.show_toast("天道神迹已降临！")
 				else:
 					hud.show_toast(bridge.get_last_cast_error())
+			elif _active_map_tool == 0:
+				_pick_entity_or_tile(world_px, tx, ty)
 			else:
 				_apply_map_sandbox_tool(tx, ty)
+
+func _pick_entity_or_tile(world_px: Vector2, tx: int, ty: int) -> void:
+	var picked := bridge.pick_entity_at(world_px.x / 16.0, world_px.y / 16.0, 1.5)
+	var kind: int = int(picked.get("kind", 0))
+	var eid: int = int(picked.get("id", 0))
+	if kind != 0 and eid > 0:
+		inspector.set_target(kind, eid)
+		var detail := inspector.refresh(bridge)
+		if detail.get("alive", false):
+			var pos_px := Vector2(float(detail.get("x", 0.0)), float(detail.get("y", 0.0))) * 16.0
+			cursor.selected_world_px = pos_px
+			cursor.has_selection = true
+		return
+
+	_follow_selected = false
+	camera_rig.clear_follow()
+	inspector.clear_selection()
+	cursor.has_selection = false
+	var info := bridge.get_pcg_tile_info(tx, ty)
+	hud.update_pcg_tile_readout(info)
+	if info.get("valid", false):
+		hud.show_toast("(%d,%d) %s | 草:%.0f 肉:%.0f | 灵:%.0f 煞:%.0f" % [
+			tx, ty,
+			str(info.get("biome_name", "")),
+			float(info.get("herb_food", 0.0)),
+			float(info.get("meat_food", 0.0)),
+			float(info.get("qi", 0.0)),
+			float(info.get("blight", 0.0)),
+		])
 
 func _apply_map_sandbox_tool(tx: int, ty: int) -> void:
 	var ok := true
@@ -168,12 +220,17 @@ func _process(delta: float) -> void:
 		_sim_accumulator += delta * BASE_TICKS_PER_SEC * float(_speed_mult)
 		var steps := mini(int(floor(_sim_accumulator)), 60)
 		if steps > 0:
-			bridge.tick_pcg_map(steps)
+			bridge.tick(steps)
 			_sim_accumulator -= float(steps)
 			if _sim_accumulator > 4.0:
 				_sim_accumulator = 0.0
 	else:
 		_sim_accumulator = 0.0
+
+	var alpha := clampf(_sim_accumulator, 0.0, 1.0)
+	entity_renderer.update_entities(bridge.get_entity_render_data(alpha))
+	entity_renderer.update_tribes(bridge.get_tribe_render_data())
+	entity_renderer.update_lod_effects(camera_rig, _speed_mult, delta)
 
 	map_renderer.refresh_from_bridge(bridge)
 
@@ -181,9 +238,25 @@ func _process(delta: float) -> void:
 	if (_overlay_frame_counter % 4) == 0:
 		map_renderer.refresh_overlay(bridge)
 
+	if inspector.visible:
+		var detail := inspector.refresh(bridge)
+		if detail.get("alive", false):
+			var cur_x := float(detail.get("x", 0.0))
+			var cur_y := float(detail.get("y", 0.0))
+			var prev_x := float(detail.get("prev_x", cur_x))
+			var prev_y := float(detail.get("prev_y", cur_y))
+			var pos_px := Vector2(lerpf(prev_x, cur_x, alpha), lerpf(prev_y, cur_y, alpha)) * 16.0
+			cursor.selected_world_px = pos_px
+			cursor.has_selection = true
+			if _follow_selected:
+				camera_rig.set_follow_target(pos_px)
+		else:
+			cursor.has_selection = false
+			_follow_selected = false
+			camera_rig.clear_follow()
+
+	chronicle.append_events(bridge.pop_event_logs())
 	chronicle.append_events(bridge.pop_pcg_change_logs())
 
-	var pcg_revs := bridge.get_pcg_map_revisions()
 	var stats := bridge.get_world_stats()
-	stats["year"] = pcg_revs.get("year", 1)
 	hud.update_stats(stats, _speed_mult, _active_power, map_renderer.get_overlay_mode())

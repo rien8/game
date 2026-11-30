@@ -1,16 +1,13 @@
 #pragma once
 
+#include "map/map_world.h"
+
 #include <cstdint>
 #include <expected>
 #include <optional>
 #include <span>
 #include <string_view>
 #include <vector>
-#include <version>
-
-#if defined(__cpp_lib_mdspan) && __cpp_lib_mdspan >= 202207L
-#include <mdspan>
-#endif
 
 namespace core {
 
@@ -33,13 +30,6 @@ enum class Error : uint8_t {
 };
 
 [[nodiscard]] std::string_view to_string(Error error) noexcept;
-
-enum class Terrain : uint8_t {
-	Wasteland = 0,  // 荒原：通行快，基础灵气低
-	Forest = 1,     // 山林：通行略慢，富产食物
-	Water = 2,      // 水域：不可通行天然屏障
-	SpiritVein = 3, // 灵脉：极高灵气与食物上限，排斥煞气
-};
 
 enum class Sex : uint8_t {
 	Male = 0,
@@ -71,6 +61,7 @@ struct ActionIntent {
 	uint16_t commit_ticks = 0;    // 动作最小承诺剩余时间（防抖动）
 	uint16_t timeout_ticks = 0;   // 动作超时熔断倒计时（防卡死）
 	float reserved_amount = 0.0f; // 已在目标格子预约的食物量
+	uint8_t reserved_kind = 0;    // 0 = 无预约, 1 = 草类(herb_food), 2 = 肉类(meat_food)
 	int32_t last_failed_tile = -1;// 最近一次失败的目标格索引（临时黑名单）
 	uint8_t blacklist_ticks = 0;  // 黑名单剩余冷却时间
 };
@@ -142,13 +133,6 @@ enum class EventType : uint8_t {
 	HumanityExtinct = 10,// 大荒人族全灭（触发天道纪终）
 };
 
-enum class OverlayMode : uint8_t {
-	Combined = 0, // 综合视图（青绿灵气 + 暗紫煞气 + 金黄富食点）
-	Qi = 1,       // 纯灵气热力图
-	Blight = 2,   // 纯煞气热力图
-	Food = 3,     // 纯食物储量热力图
-};
-
 enum class EntityKind : uint8_t {
 	None = 0,
 	Human = 1,
@@ -213,18 +197,8 @@ struct SimConfig {
 };
 
 // ============================================================================
-// 3. 核心紧凑实体与网格数据结构
+// 3. 核心紧凑实体与事件数据结构
 // ============================================================================
-
-struct Tile {
-	Terrain terrain = Terrain::Wasteland;
-	bool is_blight_rift = false;
-	uint16_t rift_suppressed_ticks = 0;
-	float qi = 20.0f;
-	float blight = 0.0f;
-	float food = 20.0f;
-	float reserved_food = 0.0f; // 已被角色预约但尚未消耗的食物量
-};
 
 struct Human {
 	uint32_t id = 0;
@@ -362,30 +336,8 @@ struct PickedTarget {
 // 5. WorldSim 模拟主类接口
 // ============================================================================
 
-#if defined(__cpp_lib_mdspan) && __cpp_lib_mdspan >= 202207L
-template <typename T>
-using GridSpan2D = std::mdspan<T, std::dextents<size_t, 2>>;
-#else
-template <typename T>
-struct GridSpan2D {
-	T* ptr = nullptr;
-	size_t rows = 0;
-	size_t cols = 0;
-
-	[[nodiscard]] constexpr T& operator[](size_t y, size_t x) const noexcept {
-		return ptr[y * cols + x];
-	}
-	[[nodiscard]] constexpr size_t extent(size_t dim) const noexcept {
-		return dim == 0 ? rows : cols;
-	}
-};
-#endif
-
 class WorldSim {
 public:
-	using TileGrid = GridSpan2D<Tile>;
-	using ConstTileGrid = GridSpan2D<const Tile>;
-
 	WorldSim() noexcept = default;
 
 	[[nodiscard]] std::expected<void, Error> init_world(
@@ -403,19 +355,22 @@ public:
 		int32_t tile_y
 	) noexcept;
 
+	[[nodiscard]] std::expected<void, Error> trigger_calamity_at(
+		core::map::MapCalamityKind kind,
+		int32_t tx,
+		int32_t ty,
+		float radius
+	) noexcept;
+
 	[[nodiscard]] uint32_t width() const noexcept { return m_width; }
 	[[nodiscard]] uint32_t height() const noexcept { return m_height; }
 	[[nodiscard]] uint64_t seed() const noexcept { return m_seed; }
 	[[nodiscard]] WorldStats stats() const noexcept;
 
-	[[nodiscard]] TileGrid grid() noexcept {
-		return TileGrid{m_tiles.data(), static_cast<size_t>(m_height), static_cast<size_t>(m_width)};
-	}
-	[[nodiscard]] ConstTileGrid grid() const noexcept {
-		return ConstTileGrid{m_tiles.data(), static_cast<size_t>(m_height), static_cast<size_t>(m_width)};
-	}
-
-	[[nodiscard]] std::span<const Tile> tiles() const noexcept { return m_tiles; }
+	[[nodiscard]] const core::map::MapWorld& map() const noexcept { return m_map; }
+	[[nodiscard]] core::map::MapWorld& map() noexcept { return m_map; }
+	[[nodiscard]] std::span<const float> reserved_herb() const noexcept { return m_reserved_herb; }
+	[[nodiscard]] std::span<const float> reserved_meat() const noexcept { return m_reserved_meat; }
 	[[nodiscard]] std::span<const Human> humans() const noexcept { return m_humans; }
 	[[nodiscard]] std::span<const Beast> beasts() const noexcept { return m_beasts; }
 	[[nodiscard]] std::span<const Tribe> tribes() const noexcept { return m_tribes; }
@@ -439,7 +394,9 @@ private:
 	void step_environment() noexcept;
 	void step_humans_and_tribes() noexcept;
 	void step_beasts() noexcept;
+	void step_activity_pressure() noexcept;
 	void step_economy_and_checks() noexcept;
+	void evacuate_water_entities() noexcept;
 	void compact_dead_entities() noexcept;
 	void release_human_reservation(Human& hm) noexcept;
 	void kill_human(Human& hm) noexcept;
@@ -473,7 +430,9 @@ private:
 	bool m_humanity_ever_existed = false;
 	bool m_extinction_logged = false;
 
-	std::vector<Tile> m_tiles;
+	core::map::MapWorld m_map{};
+	std::vector<float> m_reserved_herb;
+	std::vector<float> m_reserved_meat;
 	std::vector<Human> m_humans;
 	std::vector<Beast> m_beasts;
 	std::vector<Tribe> m_tribes;
@@ -484,8 +443,6 @@ private:
 	std::vector<int32_t> m_human_grid_next;
 	std::vector<int32_t> m_beast_grid_head;
 	std::vector<int32_t> m_beast_grid_next;
-	std::vector<float> m_blight_scratch;
-	std::vector<uint8_t> m_main_land_mask;
 	std::vector<Human> m_newborn_buffer;
 };
 

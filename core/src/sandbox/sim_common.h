@@ -1,36 +1,14 @@
 #pragma once
 
+#include "map/map_config.h"
 #include "sandbox/sandbox.h"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <cstdint>
+#include <span>
 
 namespace core::detail {
-
-struct TerrainSpec {
-	float base_qi = 18.0f;
-	float max_food = 32.0f;
-	float speed_mult = 1.0f;
-	bool passable = true;
-};
-
-consteval std::array<TerrainSpec, 4> make_terrain_specs() noexcept {
-	return {{
-		TerrainSpec{.base_qi = 18.0f, .max_food = 32.0f, .speed_mult = 1.00f, .passable = true},  // Wasteland
-		TerrainSpec{.base_qi = 55.0f, .max_food = 82.0f, .speed_mult = 0.80f, .passable = true},  // Forest
-		TerrainSpec{.base_qi = 15.0f, .max_food = 0.0f,  .speed_mult = 0.00f, .passable = false}, // Water
-		TerrainSpec{.base_qi = 90.0f, .max_food = 100.0f,.speed_mult = 1.00f, .passable = true},  // SpiritVein
-	}};
-}
-
-inline constexpr std::array<TerrainSpec, 4> TERRAIN_SPECS = make_terrain_specs();
-
-[[nodiscard]] inline const TerrainSpec& terrain_spec(Terrain t) noexcept {
-	const size_t idx = static_cast<size_t>(t);
-	return TERRAIN_SPECS[idx < TERRAIN_SPECS.size() ? idx : 0];
-}
 
 [[nodiscard]] inline bool in_bounds(int32_t x, int32_t y, uint32_t width, uint32_t height) noexcept {
 	return x >= 0 && y >= 0 && x < static_cast<int32_t>(width) && y < static_cast<int32_t>(height);
@@ -65,7 +43,7 @@ inline void move_with_sliding(
 	float base_speed,
 	uint32_t width,
 	uint32_t height,
-	std::span<const Tile> tiles
+	std::span<const core::map::MapTile> tiles
 ) noexcept {
 	const float len_sq = dir_x * dir_x + dir_y * dir_y;
 	if (len_sq < 1e-6f) {
@@ -74,7 +52,7 @@ inline void move_with_sliding(
 	const float inv_len = 1.0f / std::sqrt(len_sq);
 	const int32_t cur_tx = std::clamp(static_cast<int32_t>(x), 0, static_cast<int32_t>(width) - 1);
 	const int32_t cur_ty = std::clamp(static_cast<int32_t>(y), 0, static_cast<int32_t>(height) - 1);
-	const float mult = terrain_spec(tiles[tile_index(cur_tx, cur_ty, width)].terrain).speed_mult;
+	const float mult = core::map::biome_spec(tiles[tile_index(cur_tx, cur_ty, width)].biome).speed_mult;
 	const float step_dist = base_speed * (mult > 0.0f ? mult : 0.6f);
 
 	const float dx = dir_x * inv_len * step_dist;
@@ -91,7 +69,7 @@ inline void move_with_sliding(
 		if (!in_bounds(tx, ty, width, height)) {
 			return false;
 		}
-		return terrain_spec(tiles[tile_index(tx, ty, width)].terrain).passable;
+		return core::map::biome_spec(tiles[tile_index(tx, ty, width)].biome).passable;
 	};
 
 	const float old_x = x;
@@ -109,11 +87,11 @@ inline void move_with_sliding(
 	facing = facing_from_delta(x - old_x, y - old_y, facing);
 }
 
-[[nodiscard]] inline uint16_t pick_yao_prefix(const Tile& tile, float x, float y, uint32_t width, uint32_t height, uint32_t seed_salt) noexcept {
+[[nodiscard]] inline uint16_t pick_yao_prefix(const core::map::MapTile& tile, float x, float y, uint32_t width, uint32_t height, uint32_t seed_salt) noexcept {
 	if (tile.blight > 35.0f) {
 		return static_cast<uint16_t>(9 + (seed_salt % 5));
 	}
-	if (tile.terrain == Terrain::Forest) {
+	if (tile.biome == core::map::Biome::Forest || tile.biome == core::map::Biome::Mountain) {
 		return static_cast<uint16_t>(1 + (seed_salt % 6));
 	}
 	if (y < static_cast<float>(height) * 0.35f) {

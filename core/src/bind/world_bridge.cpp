@@ -27,8 +27,84 @@ constexpr Rgb TRIBE_PALETTE[16] = {
 };
 
 [[nodiscard]] String sv_to_utf8(std::string_view sv) {
-	std::string tmp(sv);
-	return String::utf8(tmp.c_str());
+	if (sv.empty()) {
+		return String();
+	}
+	// 直接传 data+len，避免每次构造临时 std::string
+	return String::utf8(sv.data(), static_cast<int64_t>(sv.size()));
+}
+
+[[nodiscard]] String map_error_text(core::map::MapError err) {
+	switch (err) {
+		case core::map::MapError::InvalidDimensions: return String::utf8("地图尺寸非法（32–512）");
+		case core::map::MapError::OutOfBounds: return String::utf8("目标超出大荒疆域");
+		case core::map::MapError::UnpassableTerrain: return String::utf8("该地块为水域，无法建立聚落");
+		case core::map::MapError::InvalidSettlementTransition: return String::utf8("聚落当前状态不允许该操作");
+		case core::map::MapError::GenerationFailed: return String::utf8("地形生成失败，请更换种子");
+	}
+	return String::utf8("地图操作失败");
+}
+
+[[nodiscard]] String sim_error_text(core::Error err) {
+	switch (err) {
+		case core::Error::InvalidDimensions: return String::utf8("地图尺寸非法（32–512）");
+		case core::Error::OutOfBounds: return String::utf8("目标超出大荒疆域");
+		case core::Error::UnknownPower: return String::utf8("未知的天道权柄");
+		case core::Error::InsufficientEssence: return String::utf8("天道本源不足");
+		case core::Error::PowerOnCooldown: return String::utf8("权柄余韵未歇，尚在冷却中");
+		case core::Error::NoTargetTribe: return String::utf8("方圆八格内无存活部族可启迪");
+		case core::Error::InvalidTargetTerrain: return String::utf8("该地形不支持此权柄");
+	}
+	return String::utf8("操作失败");
+}
+
+[[nodiscard]] int64_t event_level(core::EventType type) noexcept {
+	switch (type) {
+		case core::EventType::HumanityExtinct:
+		case core::EventType::AncientYaoSlain:
+			return 2;
+		case core::EventType::Calamity:
+		case core::EventType::AncientYaoBorn:
+		case core::EventType::AncientYaoKill:
+		case core::EventType::TribeExtinct:
+		case core::EventType::TribeMerged:
+		case core::EventType::DivineMiracle:
+			return 1;
+		default:
+			return 0;
+	}
+}
+
+// 地图演化记录映射到《大荒纪事》的事件着色分类（0..10，与 chronicle_panel.gd 对齐）
+[[nodiscard]] int64_t change_log_type(core::map::MapChangeReason reason) noexcept {
+	using core::map::MapChangeReason;
+	switch (reason) {
+		case MapChangeReason::SettlementFounded: return 0;
+		case MapChangeReason::SettlementUpgraded: return 1;
+		case MapChangeReason::SettlementDowngraded: return 8;
+		case MapChangeReason::SettlementRuined:
+		case MapChangeReason::SettlementAssimilated: return 9;
+		case MapChangeReason::DivineIntervention:
+		case MapChangeReason::SpiritVeinPulse: return 3;
+		case MapChangeReason::Calamity:
+		case MapChangeReason::BlightErosion: return 4;
+		default: return 2;
+	}
+}
+
+[[nodiscard]] bool change_log_is_major(core::map::MapChangeReason reason) noexcept {
+	using core::map::MapChangeReason;
+	switch (reason) {
+		case MapChangeReason::SettlementFounded:
+		case MapChangeReason::SettlementRuined:
+		case MapChangeReason::DivineIntervention:
+		case MapChangeReason::SpiritVeinPulse:
+		case MapChangeReason::Calamity:
+		case MapChangeReason::BlightErosion:
+			return true;
+		default:
+			return false;
+	}
 }
 
 [[nodiscard]] String tech_mask_name(uint32_t mask) {
@@ -111,7 +187,10 @@ void WorldBridge::_bind_methods() {
 }
 
 bool WorldBridge::init_world(int p_width, int p_height, int64_t p_seed) {
-	ERR_FAIL_COND_V_MSG(p_width < 32 || p_height < 32 || p_width > 512 || p_height > 512, false, "Invalid map dimensions.");
+	if (p_width < 32 || p_height < 32 || p_width > 512 || p_height > 512) {
+		m_last_error = String::utf8("地图尺寸非法（32–512）");
+		ERR_FAIL_V_MSG(false, "Invalid map dimensions.");
+	}
 
 	uint64_t final_seed = static_cast<uint64_t>(p_seed);
 	if (p_seed <= 0) {
@@ -124,10 +203,9 @@ bool WorldBridge::init_world(int p_width, int p_height, int64_t p_seed) {
 
 	const auto res = m_sim.init_world(static_cast<uint32_t>(p_width), static_cast<uint32_t>(p_height), final_seed);
 	if (!res) {
-		m_last_error = sv_to_utf8(core::to_string(res.error()));
+		m_last_error = sim_error_text(res.error());
 		return false;
 	}
-	(void)m_map.generate(static_cast<uint32_t>(p_width), static_cast<uint32_t>(p_height), final_seed);
 
 	const int64_t tile_cnt = static_cast<int64_t>(p_width) * static_cast<int64_t>(p_height);
 	m_terrain_buf.resize(tile_cnt);
@@ -142,8 +220,9 @@ void WorldBridge::tick(int p_steps) {
 	if (p_steps <= 0) {
 		return;
 	}
+	// 防止 GDScript 误传超大步数造成主线程长时间阻塞（正常单帧 <= 60）
+	ERR_FAIL_COND_MSG(p_steps > 4096, "tick steps too large.");
 	m_sim.step(static_cast<uint32_t>(p_steps));
-	m_map.step(static_cast<uint32_t>(p_steps));
 }
 
 bool WorldBridge::cast_power(int p_power_id, int p_tile_x, int p_tile_y) {
@@ -174,7 +253,7 @@ bool WorldBridge::cast_power(int p_power_id, int p_tile_x, int p_tile_y) {
 				m_last_error = String::utf8("方圆八格内无存活部族可启迪");
 				break;
 			default:
-				m_last_error = sv_to_utf8(core::to_string(res.error()));
+				m_last_error = sim_error_text(res.error());
 				break;
 		}
 		return false;
@@ -189,20 +268,31 @@ String WorldBridge::get_last_cast_error() const {
 }
 
 PackedByteArray WorldBridge::get_map_terrain_bytes() {
-	const auto tiles = m_sim.tiles();
+	const auto tiles = m_sim.map().tiles();
 	if (m_terrain_buf.size() != static_cast<int64_t>(tiles.size())) {
 		m_terrain_buf.resize(static_cast<int64_t>(tiles.size()));
 	}
 	uint8_t* dst = m_terrain_buf.ptrw();
 	for (size_t i = 0; i < tiles.size(); ++i) {
-		const uint8_t rift_bit = tiles[i].is_blight_rift ? 0x80u : 0x00u;
-		dst[i] = static_cast<uint8_t>(tiles[i].terrain) | rift_bit;
+		uint8_t legacy_t = 0u;
+		if (tiles[i].biome == core::map::Biome::Water) {
+			legacy_t = 2u;
+		} else if ((tiles[i].surface_flags & core::map::SurfaceFlag::SPIRIT_VEIN) != 0u) {
+			legacy_t = 3u;
+		} else if (tiles[i].biome == core::map::Biome::Forest) {
+			legacy_t = 1u;
+		}
+		const uint8_t rift_bit = ((tiles[i].surface_flags & core::map::SurfaceFlag::BLIGHT_RIFT) != 0u) ? 0x80u : 0x00u;
+		dst[i] = legacy_t | rift_bit;
 	}
 	return m_terrain_buf;
 }
 
 PackedByteArray WorldBridge::get_map_overlay_bytes(int p_mode) {
-	const auto tiles = m_sim.tiles();
+	if (p_mode < 0 || p_mode > 3) {
+		ERR_FAIL_V_MSG(PackedByteArray{}, "overlay mode out of range.");
+	}
+	const auto tiles = m_sim.map().tiles();
 	const int64_t needed = static_cast<int64_t>(tiles.size()) * 4;
 	if (m_overlay_buf.size() != needed) {
 		m_overlay_buf.resize(needed);
@@ -214,13 +304,14 @@ PackedByteArray WorldBridge::get_map_overlay_bytes(int p_mode) {
 	};
 
 	for (size_t i = 0; i < tiles.size(); ++i) {
-		const core::Tile& t = tiles[i];
+		const core::map::MapTile& t = tiles[i];
 		uint8_t r = 0;
 		uint8_t g = 0;
 		uint8_t b = 0;
 		uint8_t a = 0;
 
-		if (t.terrain != core::Terrain::Water) {
+		if (t.biome != core::map::Biome::Water) {
+			const float total_food = t.herb_food + t.meat_food;
 			if (p_mode == 1) {
 				// 纯灵气
 				r = 30;
@@ -238,11 +329,11 @@ PackedByteArray WorldBridge::get_map_overlay_bytes(int p_mode) {
 				r = 150;
 				g = 225;
 				b = 50;
-				a = to_u8(t.food * 2.1f);
+				a = to_u8(total_food * 1.6f);
 			} else {
 				// 综合视图
 				r = to_u8(t.blight * 2.2f);
-				g = to_u8(t.qi * 1.8f + t.food * 0.6f);
+				g = to_u8(t.qi * 1.8f + total_food * 0.5f);
 				b = to_u8(t.qi * 1.5f + t.blight * 1.8f);
 				a = to_u8(std::min(175.0f, std::max(t.blight * 1.7f, std::max(t.qi - 35.0f, 0.0f) * 1.3f)));
 			}
@@ -450,19 +541,28 @@ String WorldBridge::format_event_text(const core::EventLog& p_ev) const {
 
 		case core::EventType::Calamity:
 			if (p_ev.param_a == 0u) {
-				return String::utf8("【大荒 ") + yr + String::utf8(" 年】天地失序，") + pos + String::utf8(" 忽发【煞潮喷发】，瘴雾弥漫！ ");
+				return String::utf8("【大荒 ") + yr + String::utf8(" 年】天地失序，") + pos + String::utf8(" 忽发【煞潮喷发】并伴随【凶兽狂潮】，瘴雾四溢！");
 			}
-			return String::utf8("【大荒 ") + yr + String::utf8(" 年】天地失序，") + pos + String::utf8(" 涌起【凶兽狂潮】，袭向人族聚落！");
+			if (p_ev.param_a == 1u) {
+				return String::utf8("【大荒 ") + yr + String::utf8(" 年】天地失序，") + pos + String::utf8(" 降临【赤地大旱】，水泽枯竭、草木凋零！");
+			}
+			if (p_ev.param_a == 2u) {
+				return String::utf8("【大荒 ") + yr + String::utf8(" 年】天地失序，") + pos + String::utf8(" 爆发【洪泽漫溢】，低洼化泽、生灵迁避！");
+			}
+			return String::utf8("【大荒 ") + yr + String::utf8(" 年】天地失序，") + pos + String::utf8(" 忽起【山崩地裂】，山岳隆起、震慑八荒！");
 
 		case core::EventType::AncientYaoBorn:
 			return String::utf8("【大荒 ") + yr + String::utf8(" 年】凶兽沐血百年，于 ") + pos
 				+ String::utf8(" 蜕变为大妖【") + format_yao_name(static_cast<uint16_t>(p_ev.param_a), static_cast<uint8_t>(p_ev.param_b))
 				+ String::utf8("】，凶威盖世！");
 
-		case core::EventType::AncientYaoKill:
+		case core::EventType::AncientYaoKill: {
+			const uint16_t prefix_id = static_cast<uint16_t>(p_ev.param_b >> 8u);
+			const uint8_t species_id = static_cast<uint8_t>(p_ev.param_b & 0xFFu);
 			return String::utf8("【大荒 ") + yr + String::utf8(" 年】大妖【")
-				+ format_yao_name(static_cast<uint16_t>(p_ev.param_b), 0)
+				+ format_yao_name(prefix_id, species_id)
 				+ String::utf8("】肆虐山泽，累计已吞噬人族 ") + String::num_int64(p_ev.param_a) + String::utf8(" 口！");
+		}
 
 		case core::EventType::AncientYaoSlain:
 			if (p_ev.subject_id > 0u) {
@@ -497,6 +597,7 @@ Array WorldBridge::pop_event_logs() {
 		Dictionary d;
 		d["year"] = static_cast<int64_t>(ev.year);
 		d["type"] = static_cast<int64_t>(ev.type);
+		d["level"] = event_level(ev.type);
 		d["tile_x"] = static_cast<int64_t>(ev.tile_x);
 		d["tile_y"] = static_cast<int64_t>(ev.tile_y);
 		d["text"] = format_event_text(ev);
@@ -595,6 +696,8 @@ Dictionary WorldBridge::get_entity_detail(int p_kind, int64_t p_id) const {
 		d["traits_text"] = traits_str;
 		d["x"] = static_cast<double>(hm.x);
 		d["y"] = static_cast<double>(hm.y);
+		d["prev_x"] = static_cast<double>(hm.prev_x);
+		d["prev_y"] = static_cast<double>(hm.prev_y);
 		return d;
 	}
 
@@ -624,6 +727,8 @@ Dictionary WorldBridge::get_entity_detail(int p_kind, int64_t p_id) const {
 		d["state_name"] = beast_state_name(b.state);
 		d["x"] = static_cast<double>(b.x);
 		d["y"] = static_cast<double>(b.y);
+		d["prev_x"] = static_cast<double>(b.prev_x);
+		d["prev_y"] = static_cast<double>(b.prev_y);
 		return d;
 	}
 
@@ -657,6 +762,8 @@ Dictionary WorldBridge::get_entity_detail(int p_kind, int64_t p_id) const {
 		d["blessed_births_left"] = static_cast<int64_t>(tr.blessed_births_left);
 		d["x"] = static_cast<double>(tr.camp_x);
 		d["y"] = static_cast<double>(tr.camp_y);
+		d["prev_x"] = static_cast<double>(tr.camp_x);
+		d["prev_y"] = static_cast<double>(tr.camp_y);
 		return d;
 	}
 
@@ -664,47 +771,29 @@ Dictionary WorldBridge::get_entity_detail(int p_kind, int64_t p_id) const {
 }
 
 bool WorldBridge::init_pcg_map(int p_width, int p_height, int64_t p_seed) {
-	ERR_FAIL_COND_V_MSG(p_width < 32 || p_height < 32 || p_width > 512 || p_height > 512, false, "Invalid PCG map dimensions.");
-	uint64_t final_seed = static_cast<uint64_t>(p_seed);
-	if (p_seed <= 0) {
-		const auto now = std::chrono::high_resolution_clock::now().time_since_epoch().count();
-		final_seed = static_cast<uint64_t>(now) ^ 0x9E3779B97F4A7C15ull;
-		if (final_seed == 0) {
-			final_seed = 42ull;
-		}
-	}
-	const auto res = m_map.generate(static_cast<uint32_t>(p_width), static_cast<uint32_t>(p_height), final_seed);
-	if (!res) {
-		m_last_error = sv_to_utf8(core::map::to_string(res.error()));
-		return false;
-	}
-	const int64_t tile_cnt = static_cast<int64_t>(p_width) * static_cast<int64_t>(p_height);
-	m_pcg_control_buf.resize(tile_cnt * 4);
-	m_pcg_overlay_buf.resize(tile_cnt * 4);
-	m_last_error = String();
-	return true;
+	return init_world(p_width, p_height, p_seed);
 }
 
 void WorldBridge::tick_pcg_map(int p_steps) {
-	if (p_steps <= 0) {
-		return;
-	}
-	m_map.step(static_cast<uint32_t>(p_steps));
+	tick(p_steps);
 }
 
 Dictionary WorldBridge::get_pcg_map_revisions() const {
-	const auto rev = m_map.revisions();
+	const auto& pcg_map = m_sim.map();
+	const auto rev = pcg_map.revisions();
 	Dictionary d;
 	d["terrain_revision"] = static_cast<int64_t>(rev.terrain_revision);
 	d["prop_revision"] = static_cast<int64_t>(rev.prop_revision);
 	d["dirty_chunk_mask"] = static_cast<int64_t>(rev.dirty_chunk_mask);
-	d["year"] = static_cast<int64_t>(m_map.year());
-	d["tick_count"] = static_cast<int64_t>(m_map.tick_count());
+	d["dirty_chunks_truncated"] = rev.dirty_chunks_truncated;
+	d["year"] = static_cast<int64_t>(pcg_map.year());
+	d["tick_count"] = static_cast<int64_t>(pcg_map.tick_count());
 	return d;
 }
 
 PackedByteArray WorldBridge::get_pcg_control_bytes() {
-	const auto tiles = m_map.tiles();
+	auto& pcg_map = m_sim.map();
+	const auto tiles = pcg_map.tiles();
 	const int64_t needed = static_cast<int64_t>(tiles.size()) * 4;
 	if (m_pcg_control_buf.size() != needed) {
 		m_pcg_control_buf.resize(needed);
@@ -723,12 +812,14 @@ PackedByteArray WorldBridge::get_pcg_control_bytes() {
 		// A: 海拔 [0..255]
 		dst[base + 3] = static_cast<uint8_t>(std::clamp(t.elevation, 0.0f, 1.0f) * 255.0f);
 	}
-	(void)m_map.consume_dirty_chunks();
 	return m_pcg_control_buf;
 }
 
 PackedByteArray WorldBridge::get_pcg_overlay_bytes(int p_mode) {
-	const auto tiles = m_map.tiles();
+	if (p_mode < 0 || p_mode > 4) {
+		ERR_FAIL_V_MSG(PackedByteArray{}, "pcg overlay mode out of range.");
+	}
+	const auto tiles = m_sim.map().tiles();
 	const int64_t needed = static_cast<int64_t>(tiles.size()) * 4;
 	if (m_pcg_overlay_buf.size() != needed) {
 		m_pcg_overlay_buf.resize(needed);
@@ -789,7 +880,7 @@ PackedByteArray WorldBridge::get_pcg_overlay_bytes(int p_mode) {
 }
 
 PackedFloat32Array WorldBridge::get_pcg_prop_instances() {
-	const auto props = m_map.props();
+	const auto props = m_sim.map().props();
 	m_pcg_prop_buf.resize(static_cast<int64_t>(props.size()) * 6);
 	float* dst = m_pcg_prop_buf.ptrw();
 	for (size_t i = 0; i < props.size(); ++i) {
@@ -807,13 +898,14 @@ PackedFloat32Array WorldBridge::get_pcg_prop_instances() {
 
 Dictionary WorldBridge::get_pcg_tile_info(int p_tx, int p_ty) const {
 	Dictionary d;
-	const uint32_t w = m_map.width();
-	const uint32_t h = m_map.height();
+	const auto& pcg_map = m_sim.map();
+	const uint32_t w = pcg_map.width();
+	const uint32_t h = pcg_map.height();
 	if (p_tx < 0 || p_ty < 0 || static_cast<uint32_t>(p_tx) >= w || static_cast<uint32_t>(p_ty) >= h) {
 		d["valid"] = false;
 		return d;
 	}
-	const core::map::MapTile& t = m_map.tiles()[static_cast<size_t>(p_ty) * w + static_cast<size_t>(p_tx)];
+	const core::map::MapTile& t = pcg_map.tiles()[static_cast<size_t>(p_ty) * w + static_cast<size_t>(p_tx)];
 	d["valid"] = true;
 	d["tx"] = p_tx;
 	d["ty"] = p_ty;
@@ -835,7 +927,8 @@ Dictionary WorldBridge::get_pcg_tile_info(int p_tx, int p_ty) const {
 }
 
 Dictionary WorldBridge::get_pcg_summary() const {
-	const core::map::MapSummaryStats st = m_map.summary_stats();
+	const auto& pcg_map = m_sim.map();
+	const core::map::MapSummaryStats st = pcg_map.summary_stats();
 	Dictionary d;
 	d["width"] = static_cast<int64_t>(st.width);
 	d["height"] = static_cast<int64_t>(st.height);
@@ -851,20 +944,24 @@ Dictionary WorldBridge::get_pcg_summary() const {
 	d["blight_rifts"] = static_cast<int64_t>(st.blight_rifts);
 	d["total_herb_food"] = st.total_herb_food;
 	d["total_meat_food"] = st.total_meat_food;
-	d["year"] = static_cast<int64_t>(m_map.year());
+	d["year"] = static_cast<int64_t>(pcg_map.year());
 	return d;
 }
 
 Array WorldBridge::pop_pcg_change_logs() {
-	const auto logs = m_map.pop_change_logs();
+	const auto logs = m_sim.map().pop_change_logs();
 	Array arr;
 	for (const core::map::MapChangeRecord& r : logs) {
 		// 仅向《大荒纪事》推送显著事件（聚落兴衰/风化、天道、灾异），避免海量边界微调刷屏
-		if (r.reason == core::map::MapChangeReason::NaturalSuccession) {
+		if (r.reason == core::map::MapChangeReason::NaturalSuccession
+			|| r.reason == core::map::MapChangeReason::ActivityPressure) {
 			continue;
 		}
 		Dictionary d;
 		d["year"] = static_cast<int64_t>(r.year);
+		d["type"] = change_log_type(r.reason);
+		d["is_major"] = change_log_is_major(r.reason);
+		d["level"] = change_log_is_major(r.reason) ? 1 : 0;
 		d["tile_x"] = static_cast<int64_t>(r.x);
 		d["tile_y"] = static_cast<int64_t>(r.y);
 		const String pos = String("(") + String::num_int64(r.x) + String(",") + String::num_int64(r.y) + String(")");
@@ -884,63 +981,84 @@ Array WorldBridge::pop_pcg_change_logs() {
 }
 
 bool WorldBridge::pcg_place_settlement(int p_tx, int p_ty, bool p_large) {
-	const auto res = m_map.place_settlement(p_tx, p_ty, p_large);
+	const auto res = m_sim.map().place_settlement(p_tx, p_ty, p_large);
 	if (!res) {
-		m_last_error = sv_to_utf8(core::map::to_string(res.error()));
+		m_last_error = map_error_text(res.error());
 		return false;
 	}
 	return true;
 }
 
 bool WorldBridge::pcg_ruin_settlement(int p_tx, int p_ty) {
-	const auto res = m_map.mark_settlement_extinct(p_tx, p_ty);
+	const auto res = m_sim.map().mark_settlement_extinct(p_tx, p_ty);
 	if (!res) {
-		m_last_error = sv_to_utf8(core::map::to_string(res.error()));
+		m_last_error = map_error_text(res.error());
 		return false;
 	}
 	return true;
 }
 
 bool WorldBridge::pcg_apply_activity(int p_kind, int p_tx, int p_ty, double p_radius, double p_intensity) {
-	const int clamped = std::clamp(p_kind, 0, 3);
-	const auto res = m_map.apply_activity_pressure(
-		static_cast<core::map::ActivityKind>(clamped),
+	if (p_kind < 0 || p_kind > 3) {
+		m_last_error = String::utf8("未知的人兽活动类型");
+		ERR_FAIL_V_MSG(false, "activity kind out of range.");
+	}
+	if (!std::isfinite(p_radius) || p_radius <= 0.0 || p_radius > 24.0) {
+		m_last_error = String::utf8("活动影响半径非法（0–24）");
+		ERR_FAIL_V_MSG(false, "activity radius out of range.");
+	}
+	if (!std::isfinite(p_intensity)) {
+		m_last_error = String::utf8("活动强度非法");
+		ERR_FAIL_V_MSG(false, "activity intensity is not finite.");
+	}
+	const auto res = m_sim.map().apply_activity_pressure(
+		static_cast<core::map::ActivityKind>(p_kind),
 		p_tx,
 		p_ty,
 		static_cast<float>(p_radius),
 		static_cast<float>(p_intensity)
 	);
 	if (!res) {
-		m_last_error = sv_to_utf8(core::map::to_string(res.error()));
+		m_last_error = map_error_text(res.error());
 		return false;
 	}
 	return true;
 }
 
 bool WorldBridge::pcg_cast_divine(int p_power_id, int p_tx, int p_ty) {
-	const int clamped = std::clamp(p_power_id, 0, 1);
-	const auto res = m_map.apply_divine_intervention(
-		static_cast<core::map::DivineMapPower>(clamped),
+	if (p_power_id < 0 || p_power_id > 1) {
+		m_last_error = String::utf8("未知的地图权柄");
+		ERR_FAIL_V_MSG(false, "divine power out of range.");
+	}
+	const auto res = m_sim.map().apply_divine_intervention(
+		static_cast<core::map::DivineMapPower>(p_power_id),
 		p_tx,
 		p_ty
 	);
 	if (!res) {
-		m_last_error = sv_to_utf8(core::map::to_string(res.error()));
+		m_last_error = map_error_text(res.error());
 		return false;
 	}
 	return true;
 }
 
 bool WorldBridge::pcg_trigger_calamity(int p_calamity_kind, int p_tx, int p_ty, double p_radius) {
-	const int clamped = std::clamp(p_calamity_kind, 0, 3);
-	const auto res = m_map.trigger_calamity(
-		static_cast<core::map::MapCalamityKind>(clamped),
+	if (p_calamity_kind < 0 || p_calamity_kind > 3) {
+		m_last_error = String::utf8("未知的灾异类型");
+		ERR_FAIL_V_MSG(false, "calamity kind out of range.");
+	}
+	if (!std::isfinite(p_radius) || p_radius <= 0.0) {
+		m_last_error = String::utf8("灾异半径非法");
+		ERR_FAIL_V_MSG(false, "calamity radius out of range.");
+	}
+	const auto res = m_sim.trigger_calamity_at(
+		static_cast<core::map::MapCalamityKind>(p_calamity_kind),
 		p_tx,
 		p_ty,
 		static_cast<float>(p_radius)
 	);
 	if (!res) {
-		m_last_error = sv_to_utf8(core::map::to_string(res.error()));
+		m_last_error = sim_error_text(res.error());
 		return false;
 	}
 	return true;

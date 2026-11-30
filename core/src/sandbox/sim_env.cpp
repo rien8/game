@@ -5,91 +5,237 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <vector>
 
 namespace core {
 
-void WorldSim::step_environment() noexcept {
+void WorldSim::evacuate_water_entities() noexcept {
 	const uint32_t w = m_width;
 	const uint32_t h = m_height;
-	const bool do_env_tick = (m_tick_count % 10u) == 0u;
-	TileGrid map = grid();
-	GridSpan2D<float> scratch{m_blight_scratch.data(), static_cast<size_t>(h), static_cast<size_t>(w)};
+	const auto tiles = m_map.tiles();
+	if (tiles.empty() || w == 0 || h == 0) {
+		return;
+	}
 
-	if (do_env_tick) {
-		for (size_t y = 0; y < h; ++y) {
-			for (size_t x = 0; x < w; ++x) {
-				scratch[y, x] = map[y, x].blight;
+	const auto find_nearest_land = [&](int32_t sx, int32_t sy, int32_t& out_x, int32_t& out_y) noexcept -> bool {
+		for (int32_t r = 1; r <= 20; ++r) {
+			for (int32_t dy = -r; dy <= r; ++dy) {
+				for (int32_t dx = -r; dx <= r; ++dx) {
+					if (std::abs(dx) != r && std::abs(dy) != r) {
+						continue;
+					}
+					const int32_t nx = sx + dx;
+					const int32_t ny = sy + dy;
+					if (!detail::in_bounds(nx, ny, w, h)) {
+						continue;
+					}
+					if (tiles[detail::tile_index(nx, ny, w)].biome != core::map::Biome::Water) {
+						out_x = nx;
+						out_y = ny;
+						return true;
+					}
+				}
 			}
 		}
+		return false;
+	};
 
-		for (size_t y = 0; y < h; ++y) {
-			for (size_t x = 0; x < w; ++x) {
-				Tile& t = map[y, x];
-
-				if (t.rift_suppressed_ticks > 0) {
-					t.rift_suppressed_ticks = static_cast<uint16_t>(std::max<int32_t>(0, static_cast<int32_t>(t.rift_suppressed_ticks) - 10));
-				}
-
-				if (t.terrain == Terrain::Water) {
-					t.blight = std::max(0.0f, t.blight - m_cfg.blight_natural_decay * 16.0f);
-					continue;
-				}
-
-				const detail::TerrainSpec& spec = detail::terrain_spec(t.terrain);
-
-				// 1. 灵气回归与煞气压制（10 Tick 步长等价）
-				const float qi_delta = 10.0f * (0.02f * (spec.base_qi - t.qi) - 0.004f * std::max(0.0f, t.blight - 40.0f));
-				t.qi = std::clamp(t.qi + qi_delta, 0.0f, 100.0f);
-
-				// 2. 瘴气裂隙渗出、扩散与衰减
-				float cur_b = scratch[y, x];
-				if (t.is_blight_rift && t.rift_suppressed_ticks == 0) {
-					cur_b = std::min(100.0f, cur_b + m_cfg.rift_blight_output * 10.0f);
-				}
-				float max_nbr = 0.0f;
-				if (x > 0) {
-					max_nbr = std::max(max_nbr, scratch[y, x - 1]);
-				}
-				if (x + 1 < w) {
-					max_nbr = std::max(max_nbr, scratch[y, x + 1]);
-				}
-				if (y > 0) {
-					max_nbr = std::max(max_nbr, scratch[y - 1, x]);
-				}
-				if (y + 1 < h) {
-					max_nbr = std::max(max_nbr, scratch[y + 1, x]);
-				}
-				const float diff = std::max(0.0f, max_nbr - cur_b - 6.0f);
-				const float terrain_damp = (t.terrain == Terrain::SpiritVein) ? 0.25f : 1.0f;
-				const float vein_cleanse = (t.terrain == Terrain::SpiritVein) ? 0.80f : 0.0f;
-				t.blight = std::clamp(
-					cur_b + (m_cfg.blight_diffusion_rate * 10.0f) * terrain_damp * diff
-					- (m_cfg.blight_natural_decay * 10.0f) - vein_cleanse,
-					0.0f,
-					100.0f
-				);
-
-				// 3. 食物再生与枯萎
-				const float food_grow = 10.0f * m_cfg.food_growth_per_qi * t.qi * (1.0f - t.food / spec.max_food);
-				const float food_decay = 10.0f * m_cfg.food_blight_penalty * std::max(0.0f, t.blight - 20.0f);
-				t.food = std::clamp(t.food + food_grow - food_decay, 0.0f, spec.max_food);
+	for (Human& hm : m_humans) {
+		if (!hm.alive) {
+			continue;
+		}
+		const int32_t tx = std::clamp(static_cast<int32_t>(hm.x), 0, static_cast<int32_t>(w) - 1);
+		const int32_t ty = std::clamp(static_cast<int32_t>(hm.y), 0, static_cast<int32_t>(h) - 1);
+		if (tiles[detail::tile_index(tx, ty, w)].biome == core::map::Biome::Water) {
+			int32_t lx = tx;
+			int32_t ly = ty;
+			if (find_nearest_land(tx, ty, lx, ly)) {
+				release_human_reservation(hm);
+				hm.x = static_cast<float>(lx) + 0.5f;
+				hm.y = static_cast<float>(ly) + 0.5f;
+				hm.prev_x = hm.x;
+				hm.prev_y = hm.y;
+				hm.target_x = hm.x;
+				hm.target_y = hm.y;
+				hm.intent.type = ActionType::Wander;
+				hm.intent.target_tx = static_cast<int16_t>(lx);
+				hm.intent.target_ty = static_cast<int16_t>(ly);
+				hm.intent.commit_ticks = 4;
+				hm.intent.timeout_ticks = 20;
+				hm.state = HumanState::Wander;
 			}
 		}
 	}
 
-	// 5. 周期大劫（35~45 年触发一次）
+	for (Beast& b : m_beasts) {
+		if (!b.alive) {
+			continue;
+		}
+		const int32_t tx = std::clamp(static_cast<int32_t>(b.x), 0, static_cast<int32_t>(w) - 1);
+		const int32_t ty = std::clamp(static_cast<int32_t>(b.y), 0, static_cast<int32_t>(h) - 1);
+		if (tiles[detail::tile_index(tx, ty, w)].biome == core::map::Biome::Water) {
+			int32_t lx = tx;
+			int32_t ly = ty;
+			if (find_nearest_land(tx, ty, lx, ly)) {
+				b.x = static_cast<float>(lx) + 0.5f;
+				b.y = static_cast<float>(ly) + 0.5f;
+				b.prev_x = b.x;
+				b.prev_y = b.y;
+				b.target_x = b.x;
+				b.target_y = b.y;
+				b.state = BeastState::Flee;
+			}
+		}
+	}
+}
+
+std::expected<void, Error> WorldSim::trigger_calamity_at(
+	core::map::MapCalamityKind kind,
+	int32_t tx,
+	int32_t ty,
+	float radius
+) noexcept {
+	const auto res = m_map.trigger_calamity(kind, tx, ty, radius);
+	if (!res) {
+		return std::unexpected(Error::OutOfBounds);
+	}
+
+	const uint32_t w = m_width;
+	const uint32_t h = m_height;
+	const float fx = static_cast<float>(tx) + 0.5f;
+	const float fy = static_cast<float>(ty) + 0.5f;
+
+	if (kind == core::map::MapCalamityKind::BlightEruption) {
+		detail::Rng rng{.state = m_rng_state};
+		const auto main_land = m_map.main_land_mask();
+
+		uint32_t alive_pred = 0;
+		for (const Beast& b : m_beasts) {
+			if (b.alive && b.species == BeastSpecies::Predator) {
+				++alive_pred;
+			}
+		}
+
+		float spawn_x = fx;
+		float spawn_y = fy;
+		const uint32_t to_spawn = std::min(2u + m_calamity_count / 3u, 5u);
+		for (uint32_t i = 0; i < to_spawn && alive_pred < m_cfg.max_predators; ++i) {
+			for (uint32_t attempt = 0; attempt < 120; ++attempt) {
+				const uint32_t rx = rng.range_u32(4, w - 5);
+				const uint32_t ry = rng.range_u32(4, h - 5);
+				const size_t idx = static_cast<size_t>(ry) * w + rx;
+				if (main_land[idx] == 0) {
+					continue;
+				}
+				spawn_x = static_cast<float>(rx) + 0.5f;
+				spawn_y = static_cast<float>(ry) + 0.5f;
+				m_beasts.push_back(Beast{
+					.id = m_next_beast_id++,
+					.x = spawn_x,
+					.y = spawn_y,
+					.prev_x = spawn_x,
+					.prev_y = spawn_y,
+					.home_x = spawn_x,
+					.home_y = spawn_y,
+					.target_x = spawn_x,
+					.target_y = spawn_y,
+					.hp = 320.0f,
+					.max_hp = 320.0f,
+					.hunger = 55.0f,
+					.age = rng.range_u32(30, 85) * TICKS_PER_YEAR,
+					.max_age = rng.range_u32(500, 900) * TICKS_PER_YEAR,
+					.species_name_id = static_cast<uint8_t>(rng.next_u32() % 4u),
+					.species = BeastSpecies::Predator,
+					.state = BeastState::Patrol,
+					.raid_active = (i > 0),
+					.alive = true,
+				});
+				++alive_pred;
+				break;
+			}
+		}
+
+		// 将震中 30 格内的 3 头凶兽驱向最近存活部族（只惊动“附近”的兽，不能隔半张图拉仇恨）
+		uint32_t rallied = 0;
+		for (Beast& b : m_beasts) {
+			if (!b.alive || b.species != BeastSpecies::Predator || rallied >= 3) {
+				continue;
+			}
+			if (detail::dist_sq(b.x, b.y, fx, fy) > 30.0f * 30.0f) {
+				continue;
+			}
+			float best_d2 = 1e12f;
+			float target_tx = b.x;
+			float target_ty = b.y;
+			for (const Tribe& tr : m_tribes) {
+				if (!tr.alive) {
+					continue;
+				}
+				const float d2 = detail::dist_sq(b.x, b.y, tr.camp_x, tr.camp_y);
+				if (d2 < best_d2) {
+					best_d2 = d2;
+					target_tx = tr.camp_x;
+					target_ty = tr.camp_y;
+				}
+			}
+			b.raid_active = true;
+			b.target_x = target_tx;
+			b.target_y = target_ty;
+			++rallied;
+		}
+	} else if (kind == core::map::MapCalamityKind::Deluge) {
+		evacuate_water_entities();
+	} else if (kind == core::map::MapCalamityKind::MountainUpheaval) {
+		const float r2 = (radius * 0.6f) * (radius * 0.6f);
+		for (Human& hm : m_humans) {
+			if (!hm.alive) {
+				continue;
+			}
+			if (detail::dist_sq(hm.x, hm.y, fx, fy) <= r2) {
+				hm.hp = std::max(10.0f, hm.hp - 15.0f);
+				hm.state = HumanState::Flee;
+			}
+		}
+		for (Beast& b : m_beasts) {
+			if (!b.alive) {
+				continue;
+			}
+			if (detail::dist_sq(b.x, b.y, fx, fy) <= r2) {
+				b.hp = std::max(15.0f, b.hp - 25.0f);
+				b.state = BeastState::Flee;
+			}
+		}
+		evacuate_water_entities();
+	}
+
+	push_event(EventType::Calamity, 0, 0, static_cast<uint32_t>(kind), 0, fx, fy);
+	return {};
+}
+
+void WorldSim::step_environment() noexcept {
+	m_map.step(1);
+
+	const uint32_t w = m_width;
+	const uint32_t h = m_height;
+
+	// 周期大劫（35~45 年触发一次，轮换/随机四类天地灾异）
 	if (m_tick_count >= m_next_calamity_tick) {
 		detail::Rng rng{.state = m_rng_state};
 		++m_calamity_count;
 		m_next_calamity_tick = m_tick_count + static_cast<uint64_t>(rng.range_u32(m_cfg.calamity_min_years, m_cfg.calamity_max_years)) * TICKS_PER_YEAR;
 
-		if (rng.chance(0.5f)) {
-			// 灾异 A：煞潮喷发
-			int32_t epic_x = static_cast<int32_t>(w / 2);
-			int32_t epic_y = static_cast<int32_t>(h / 2);
+		const auto tiles = m_map.tiles();
+		const auto main_land = m_map.main_land_mask();
+
+		const auto kind = static_cast<core::map::MapCalamityKind>(rng.range_u32(0, 3));
+		int32_t epic_x = static_cast<int32_t>(w / 2);
+		int32_t epic_y = static_cast<int32_t>(h / 2);
+
+		if (kind == core::map::MapCalamityKind::BlightEruption) {
 			std::vector<size_t> rift_indices;
-			for (size_t i = 0; i < m_tiles.size(); ++i) {
-				if (m_tiles[i].is_blight_rift && m_tiles[i].rift_suppressed_ticks == 0) {
+			for (size_t i = 0; i < tiles.size(); ++i) {
+				if ((tiles[i].surface_flags & core::map::SurfaceFlag::BLIGHT_RIFT) != 0u
+					&& (tiles[i].surface_flags & core::map::SurfaceFlag::RIFT_SUPPRESSED) == 0u) {
 					rift_indices.push_back(i);
 				}
 			}
@@ -97,113 +243,25 @@ void WorldSim::step_environment() noexcept {
 				const size_t chosen = rift_indices[rng.next_u32() % rift_indices.size()];
 				epic_x = static_cast<int32_t>(chosen % w);
 				epic_y = static_cast<int32_t>(chosen / w);
-			} else {
-				for (uint32_t k = 0; k < 50; ++k) {
-					const uint32_t rx = rng.range_u32(8, w - 9);
-					const uint32_t ry = rng.range_u32(8, h - 9);
-					const size_t ridx = static_cast<size_t>(ry) * w + rx;
-					if (m_main_land_mask[ridx] != 0) {
-						epic_x = static_cast<int32_t>(rx);
-						epic_y = static_cast<int32_t>(ry);
-						break;
-					}
-				}
 			}
-
-			constexpr int32_t R = 9;
-			for (int32_t dy = -R; dy <= R; ++dy) {
-				for (int32_t dx = -R; dx <= R; ++dx) {
-					const int32_t nx = epic_x + dx;
-					const int32_t ny = epic_y + dy;
-					if (!detail::in_bounds(nx, ny, w, h)) {
-						continue;
-					}
-					const float d = std::sqrt(static_cast<float>(dx * dx + dy * dy));
-					if (d > static_cast<float>(R)) {
-						continue;
-					}
-					Tile& nt = map[static_cast<size_t>(ny), static_cast<size_t>(nx)];
-					if (nt.terrain != Terrain::Water) {
-						nt.blight = std::min(100.0f, nt.blight + 90.0f * (1.0f - d / static_cast<float>(R)));
-					}
-				}
-			}
-			push_event(EventType::Calamity, 0, 0, 0, 0, static_cast<float>(epic_x), static_cast<float>(epic_y));
 		} else {
-			// 灾异 B：凶兽狂潮
-			uint32_t alive_pred = 0;
-			for (const Beast& b : m_beasts) {
-				if (b.alive && b.species == BeastSpecies::Predator) {
-					++alive_pred;
-				}
-			}
-
-			float spawn_x = static_cast<float>(w / 2);
-			float spawn_y = static_cast<float>(h / 2);
-			const uint32_t to_spawn = std::min(2u + m_calamity_count / 3u, 5u);
-			for (uint32_t i = 0; i < to_spawn && alive_pred < m_cfg.max_predators; ++i) {
-				for (uint32_t attempt = 0; attempt < 120; ++attempt) {
-					const uint32_t tx = rng.range_u32(4, w - 5);
-					const uint32_t ty = rng.range_u32(4, h - 5);
-					const size_t idx = static_cast<size_t>(ty) * w + tx;
-					if (m_main_land_mask[idx] == 0) {
-						continue;
-					}
-					spawn_x = static_cast<float>(tx) + 0.5f;
-					spawn_y = static_cast<float>(ty) + 0.5f;
-					m_beasts.push_back(Beast{
-						.id = m_next_beast_id++,
-						.x = spawn_x,
-						.y = spawn_y,
-						.prev_x = spawn_x,
-						.prev_y = spawn_y,
-						.home_x = spawn_x,
-						.home_y = spawn_y,
-						.target_x = spawn_x,
-						.target_y = spawn_y,
-						.hp = 320.0f,
-						.max_hp = 320.0f,
-						.hunger = 55.0f,
-						.age = ((i == 0 && m_calamity_count >= 1) ? 99u : rng.range_u32(30, 85)) * TICKS_PER_YEAR,
-						.max_age = rng.range_u32(500, 900) * TICKS_PER_YEAR,
-						.species_name_id = static_cast<uint8_t>(rng.next_u32() % 4u),
-						.species = BeastSpecies::Predator,
-						.state = BeastState::Patrol,
-						.raid_active = (i > 0),
-						.alive = true,
-					});
-					++alive_pred;
-					break;
-				}
-			}
-
-			// 将附近 3 头凶兽驱向最近存活部族
-			uint32_t rallied = 0;
-			for (Beast& b : m_beasts) {
-				if (!b.alive || b.species != BeastSpecies::Predator || rallied >= 3) {
+			for (uint32_t k = 0; k < 80; ++k) {
+				const uint32_t rx = rng.range_u32(8, w - 9);
+				const uint32_t ry = rng.range_u32(8, h - 9);
+				const size_t ridx = static_cast<size_t>(ry) * w + rx;
+				if (main_land[ridx] == 0) {
 					continue;
 				}
-				float best_d2 = 1e12f;
-				float tx = b.x;
-				float ty = b.y;
-				for (const Tribe& tr : m_tribes) {
-					if (!tr.alive) {
-						continue;
-					}
-					const float d2 = detail::dist_sq(b.x, b.y, tr.camp_x, tr.camp_y);
-					if (d2 < best_d2) {
-						best_d2 = d2;
-						tx = tr.camp_x;
-						ty = tr.camp_y;
-					}
+				if (kind == core::map::MapCalamityKind::Deluge && tiles[ridx].elevation > 0.56f && k < 50) {
+					continue;
 				}
-				b.raid_active = true;
-				b.target_x = tx;
-				b.target_y = ty;
-				++rallied;
+				epic_x = static_cast<int32_t>(rx);
+				epic_y = static_cast<int32_t>(ry);
+				break;
 			}
-			push_event(EventType::Calamity, 0, 0, 1, 0, spawn_x, spawn_y);
 		}
+
+		(void)trigger_calamity_at(kind, epic_x, epic_y, 9.0f);
 	}
 }
 

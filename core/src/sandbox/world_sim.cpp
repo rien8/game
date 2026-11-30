@@ -56,7 +56,71 @@ void WorldSim::step(uint32_t steps) noexcept {
 		step_environment();
 		step_humans_and_tribes();
 		step_beasts();
+		step_activity_pressure();
 		step_economy_and_checks();
+	}
+}
+
+void WorldSim::step_activity_pressure() noexcept {
+	if ((m_tick_count % 60u) != 0u || m_width == 0 || m_height == 0) {
+		return;
+	}
+	const auto tiles = m_map.tiles();
+	if (tiles.empty()) {
+		return;
+	}
+
+	// 1. 部族聚落伐木开垦 / 灵泉滋养
+	for (const Tribe& tr : m_tribes) {
+		if (!tr.alive) {
+			continue;
+		}
+		const int32_t cx = std::clamp(static_cast<int32_t>(tr.camp_x), 0, static_cast<int32_t>(m_width) - 1);
+		const int32_t cy = std::clamp(static_cast<int32_t>(tr.camp_y), 0, static_cast<int32_t>(m_height) - 1);
+		if (tr.member_count >= 25u || (tr.tech_mask & TechMask::FIRECRAFT) != 0u) {
+			(void)m_map.apply_activity_pressure(core::map::ActivityKind::Deforest, cx, cy, 3.5f, 0.08f);
+		}
+		if (tr.totem == TotemType::SpiritSpring) {
+			(void)m_map.apply_activity_pressure(core::map::ActivityKind::Fertilize, cx, cy, 3.5f, 0.07f);
+		}
+	}
+
+	// 2. 高频采食过度放牧抽样（最多 4 处）
+	uint32_t overgraze_cnt = 0;
+	for (size_t i = 0; i < m_humans.size() && overgraze_cnt < 4u; i += 7u) {
+		const Human& hm = m_humans[i];
+		if (!hm.alive || hm.state != HumanState::Forage) {
+			continue;
+		}
+		const int32_t tx = std::clamp(static_cast<int32_t>(hm.x), 0, static_cast<int32_t>(m_width) - 1);
+		const int32_t ty = std::clamp(static_cast<int32_t>(hm.y), 0, static_cast<int32_t>(m_height) - 1);
+		if (tiles[detail::tile_index(tx, ty, m_width)].herb_food < 20.0f) {
+			(void)m_map.apply_activity_pressure(core::map::ActivityKind::Overgraze, tx, ty, 2.2f, 0.08f);
+			++overgraze_cnt;
+		}
+	}
+
+	// 3. 兽潮/老妖踩踏与高灵区食草灵兽瑞泽抽样
+	uint32_t trample_cnt = 0;
+	uint32_t fertilize_cnt = 0;
+	for (const Beast& b : m_beasts) {
+		if (!b.alive) {
+			continue;
+		}
+		const int32_t tx = std::clamp(static_cast<int32_t>(b.x), 0, static_cast<int32_t>(m_width) - 1);
+		const int32_t ty = std::clamp(static_cast<int32_t>(b.y), 0, static_cast<int32_t>(m_height) - 1);
+		if (b.species == BeastSpecies::Predator && (b.raid_active || b.is_ancient_yao) && trample_cnt < 3u) {
+			(void)m_map.apply_activity_pressure(core::map::ActivityKind::Trample, tx, ty, 2.0f, 0.12f);
+			++trample_cnt;
+		} else if (b.species == BeastSpecies::Herbivore && fertilize_cnt < 2u) {
+			if (tiles[detail::tile_index(tx, ty, m_width)].qi >= 50.0f) {
+				(void)m_map.apply_activity_pressure(core::map::ActivityKind::Fertilize, tx, ty, 2.5f, 0.06f);
+				++fertilize_cnt;
+			}
+		}
+		if (trample_cnt >= 3u && fertilize_cnt >= 2u) {
+			break;
+		}
 	}
 }
 
@@ -105,18 +169,23 @@ void WorldSim::compact_dead_entities() noexcept {
 }
 
 void WorldSim::release_human_reservation(Human& hm) noexcept {
-	if (hm.intent.reserved_amount <= 0.0f) {
+	if (hm.intent.reserved_amount <= 0.0f || hm.intent.reserved_kind == 0u) {
 		hm.intent.reserved_amount = 0.0f;
+		hm.intent.reserved_kind = 0u;
 		return;
 	}
 	if (hm.intent.target_tx >= 0 && hm.intent.target_ty >= 0
 		&& hm.intent.target_tx < static_cast<int16_t>(m_width)
 		&& hm.intent.target_ty < static_cast<int16_t>(m_height)) {
-		TileGrid map = grid();
-		Tile& t = map[static_cast<size_t>(hm.intent.target_ty), static_cast<size_t>(hm.intent.target_tx)];
-		t.reserved_food = std::max(0.0f, t.reserved_food - hm.intent.reserved_amount);
+		const size_t idx = detail::tile_index(hm.intent.target_tx, hm.intent.target_ty, m_width);
+		if (hm.intent.reserved_kind == 1u && idx < m_reserved_herb.size()) {
+			m_reserved_herb[idx] = std::max(0.0f, m_reserved_herb[idx] - hm.intent.reserved_amount);
+		} else if (hm.intent.reserved_kind == 2u && idx < m_reserved_meat.size()) {
+			m_reserved_meat[idx] = std::max(0.0f, m_reserved_meat[idx] - hm.intent.reserved_amount);
+		}
 	}
 	hm.intent.reserved_amount = 0.0f;
+	hm.intent.reserved_kind = 0u;
 }
 
 void WorldSim::kill_human(Human& hm) noexcept {
@@ -133,7 +202,7 @@ void WorldSim::push_event(
 	float wx,
 	float wy
 ) noexcept {
-	if (m_event_logs.size() >= 512u) {
+	if (m_event_logs.size() >= 2048u) {
 		return;
 	}
 	const uint16_t tx = static_cast<uint16_t>(std::clamp(static_cast<int32_t>(wx), 0, static_cast<int32_t>(m_width) - 1));

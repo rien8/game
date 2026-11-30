@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <limits>
 #include <span>
 #include <vector>
 
@@ -182,7 +183,8 @@ struct PatchCleanupResult {
 	std::span<const MapTile> tiles,
 	uint32_t w,
 	uint32_t h,
-	std::vector<uint8_t>& out_mask
+	std::vector<uint8_t>& out_mask,
+	uint32_t* out_min_land_component = nullptr
 ) noexcept {
 	const size_t total = static_cast<size_t>(w) * h;
 	out_mask.assign(total, 0);
@@ -197,6 +199,7 @@ struct PatchCleanupResult {
 	uint32_t best_size = 0;
 	uint32_t total_land = 0;
 	int32_t comp = 0;
+	uint32_t min_comp_size = std::numeric_limits<uint32_t>::max();
 
 	for (uint32_t y = 0; y < h; ++y) {
 		for (uint32_t x = 0; x < w; ++x) {
@@ -234,6 +237,7 @@ struct PatchCleanupResult {
 				best_size = static_cast<uint32_t>(queue.size());
 				best_comp = comp;
 			}
+			min_comp_size = std::min(min_comp_size, static_cast<uint32_t>(queue.size()));
 		}
 	}
 
@@ -243,6 +247,9 @@ struct PatchCleanupResult {
 				out_mask[i] = 1;
 			}
 		}
+	}
+	if (out_min_land_component != nullptr) {
+		*out_min_land_component = (min_comp_size == std::numeric_limits<uint32_t>::max()) ? 0u : min_comp_size;
 	}
 	return total_land > 0 ? static_cast<float>(best_size) / static_cast<float>(total_land) : 0.0f;
 }

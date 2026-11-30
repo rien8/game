@@ -238,11 +238,12 @@ func _build_map_sandbox_dock() -> void:
 	header.add_child(title)
 
 	var btn_toggle := Button.new()
-	btn_toggle.text = "收起"
+	btn_toggle.text = "展开"
 	InkLuxuryTheme.apply_ink_button(btn_toggle, 8.0, 2.0)
 	header.add_child(btn_toggle)
 
 	_sandbox_body = VBoxContainer.new()
+	_sandbox_body.visible = false
 	_sandbox_body.add_theme_constant_override("separation", 4)
 	root_box.add_child(_sandbox_body)
 

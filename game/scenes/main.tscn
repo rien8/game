@@ -60,17 +60,14 @@ z_index = 2
 material = SubResource("ShaderMaterial_props")
 
 [node name="TotemMultiMesh" type="MultiMeshInstance2D" parent="WorldViewport"]
-visible = false
 z_index = 3
 material = SubResource("ShaderMaterial_entity")
 
 [node name="HumanMultiMesh" type="MultiMeshInstance2D" parent="WorldViewport"]
-visible = false
 z_index = 4
 material = SubResource("ShaderMaterial_entity")
 
 [node name="BeastMultiMesh" type="MultiMeshInstance2D" parent="WorldViewport"]
-visible = false
 z_index = 5
 material = SubResource("ShaderMaterial_entity")
 

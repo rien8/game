@@ -102,12 +102,13 @@ enum class MapChangeReason : uint8_t {
 	ActivityPressure = 1,
 	SettlementFounded = 2,
 	SettlementUpgraded = 3,
-	SettlementRuined = 4,
-	SettlementAssimilated = 5,
-	DivineIntervention = 6,
-	SpiritVeinPulse = 7,
-	BlightErosion = 8,
-	Calamity = 9,
+	SettlementDowngraded = 4,
+	SettlementRuined = 5,
+	SettlementAssimilated = 6,
+	DivineIntervention = 7,
+	SpiritVeinPulse = 8,
+	BlightErosion = 9,
+	Calamity = 10,
 };
 
 struct MapTile {
@@ -156,6 +157,8 @@ struct MapRevisions {
 	uint64_t terrain_revision = 0;
 	uint64_t prop_revision = 0;
 	uint64_t dirty_chunk_mask = 0;
+	// 地图分块 > 64 时，dirty_chunk_mask 装不下，置位表示“掩码已截断”（调用方应回退到整图刷新）
+	bool dirty_chunks_truncated = false;
 };
 
 struct MapSummaryStats {

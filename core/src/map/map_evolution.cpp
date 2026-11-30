@@ -11,31 +11,6 @@ namespace core::map {
 
 namespace {
 
-[[nodiscard]] bool has_spirit_vein_nearby(
-	std::span<const MapTile> tiles,
-	uint32_t w,
-	uint32_t h,
-	uint32_t cx,
-	uint32_t cy
-) noexcept {
-	for (int32_t dy = -3; dy <= 3; ++dy) {
-		for (int32_t dx = -3; dx <= 3; ++dx) {
-			if (dx * dx + dy * dy > 9) {
-				continue;
-			}
-			const int32_t nx = static_cast<int32_t>(cx) + dx;
-			const int32_t ny = static_cast<int32_t>(cy) + dy;
-			if (!detail::in_bounds(nx, ny, w, h)) {
-				continue;
-			}
-			if ((tiles[detail::tile_idx(static_cast<uint32_t>(nx), static_cast<uint32_t>(ny), w)].surface_flags & SurfaceFlag::SPIRIT_VEIN) != 0u) {
-				return true;
-			}
-		}
-	}
-	return false;
-}
-
 [[nodiscard]] Biome pick_boundary_natural_target(
 	std::span<const MapTile> tiles,
 	uint32_t w,
@@ -125,6 +100,10 @@ bool MapWorld::try_apply_biome_change(
 	t.biome = new_biome;
 	t.target_biome = new_biome;
 	t.succession_progress = 0.0f;
+	if ((old_b == Biome::Water) != (new_biome == Biome::Water)) {
+		// 水陆分布变了，主陆掩码留到下次查询时按需重建
+		m_land_mask_dirty = true;
+	}
 
 	const BiomeSpec& spec = biome_spec(new_biome);
 	t.herb_food = std::clamp(t.herb_food, 0.0f, spec.max_herb);
@@ -151,14 +130,15 @@ void MapWorld::step(uint32_t steps) noexcept {
 			step_environment_and_succession();
 		}
 	}
-	if (m_props_dirty) {
-		rebuild_props();
-	}
 }
 
 void MapWorld::step_environment_and_succession() noexcept {
 	const uint32_t w = m_width;
 	const uint32_t h = m_height;
+	const bool do_succession = (m_tick_count % 60u) == 0u;
+	if (m_near_vein_mask.size() != m_tiles.size()) {
+		rebuild_near_vein_mask();
+	}
 
 	for (size_t i = 0; i < m_tiles.size(); ++i) {
 		m_blight_scratch[i] = m_tiles[i].blight;
@@ -180,11 +160,25 @@ void MapWorld::step_environment_and_succession() noexcept {
 				t.blight = std::max(0.0f, t.blight - m_cfg.blight_natural_decay * 15.0f);
 				t.herb_food = 0.0f;
 				t.meat_food = 0.0f;
+				// 水淹后的破败聚落同样要风化归还自然，否则会永久卡在水面
+				if (do_succession && detail::is_settlement_ruined(t.settlement)) {
+					const float env_factor = (t.moisture > 0.58f) ? 1.35f : (t.moisture < 0.32f ? 0.78f : 1.0f);
+					const float size_factor = (t.settlement == SettlementState::LargeRuined) ? 0.78f : 1.0f;
+					t.settlement_decay += m_cfg.settlement_decay_rate_per_10t * 6.0f * env_factor * size_factor;
+					if (t.settlement_decay >= 1.0f) {
+						const SettlementState old_s = t.settlement;
+						t.settlement = SettlementState::None;
+						t.settlement_decay = 0.0f;
+						t.owner_settlement_id = 0;
+						mark_tile_dirty(x, y, true);
+						push_change(x, y, t.biome, t.biome, old_s, SettlementState::None, MapChangeReason::SettlementAssimilated);
+					}
+				}
 				continue;
 			}
 
 			const BiomeSpec& spec = biome_spec(t.biome);
-			const bool near_vein = has_spirit_vein_nearby(m_tiles, w, h, x, y);
+			const bool near_vein = (m_near_vein_mask[idx] != 0u);
 
 			// 1. 灵气回归与灵脉增幅
 			const float target_qi = near_vein ? std::max(spec.base_qi, 84.0f) : spec.base_qi;
@@ -255,11 +249,15 @@ void MapWorld::step_environment_and_succession() noexcept {
 				t.meat_food = std::clamp(t.meat_food + dm, 0.0f, max_m);
 			}
 
-			// 4. 破败聚落随时间风化，最终被周边主导自然地形同化替代
+			if (!do_succession) {
+				continue;
+			}
+
+			// 4. 破败聚落随时间风化，最终被周边主导自然地形同化替代（每 60 Tick 推进 6 倍步长）
 			if (detail::is_settlement_ruined(t.settlement)) {
 				const float env_factor = (t.moisture > 0.58f) ? 1.35f : (t.moisture < 0.32f ? 0.78f : 1.0f);
 				const float size_factor = (t.settlement == SettlementState::LargeRuined) ? 0.78f : 1.0f;
-				t.settlement_decay += m_cfg.settlement_decay_rate_per_10t * env_factor * size_factor;
+				t.settlement_decay += m_cfg.settlement_decay_rate_per_10t * 6.0f * env_factor * size_factor;
 				if (t.settlement_decay >= 1.0f) {
 					const SettlementState old_s = t.settlement;
 					const Biome old_b = t.biome;
@@ -285,7 +283,7 @@ void MapWorld::step_environment_and_succession() noexcept {
 				t.target_biome = cand;
 				const float blight_accel = (cand == Biome::Wasteland && t.blight >= 52.0f) ? 6.5f : 1.0f;
 				const float qi_accel = (near_vein && cand != Biome::Wasteland) ? 4.0f : 1.0f;
-				t.succession_progress += m_cfg.natural_succession_rate_per_10t * blight_accel * qi_accel;
+				t.succession_progress += m_cfg.natural_succession_rate_per_10t * 6.0f * blight_accel * qi_accel;
 				if (t.succession_progress >= 1.0f) {
 					const MapChangeReason r = (t.blight >= 52.0f && cand == Biome::Wasteland)
 						? MapChangeReason::BlightErosion
@@ -293,7 +291,7 @@ void MapWorld::step_environment_and_succession() noexcept {
 					try_apply_biome_change(x, y, cand, r);
 				}
 			} else {
-				t.succession_progress = std::max(0.0f, t.succession_progress - m_cfg.natural_succession_rate_per_10t * 0.5f);
+				t.succession_progress = std::max(0.0f, t.succession_progress - m_cfg.natural_succession_rate_per_10t * 3.0f);
 			}
 		}
 	}
@@ -317,7 +315,6 @@ std::expected<uint32_t, MapError> MapWorld::place_settlement(int32_t tx, int32_t
 	t.owner_settlement_id = sid;
 	mark_tile_dirty(ux, uy, true);
 	push_change(ux, uy, t.biome, t.biome, old_s, next_s, MapChangeReason::SettlementFounded);
-	rebuild_props();
 	return sid;
 }
 
@@ -335,8 +332,44 @@ std::expected<void, MapError> MapWorld::upgrade_settlement(int32_t tx, int32_t t
 	t.settlement_decay = 0.0f;
 	mark_tile_dirty(ux, uy, true);
 	push_change(ux, uy, t.biome, t.biome, SettlementState::SmallActive, SettlementState::LargeActive, MapChangeReason::SettlementUpgraded);
-	rebuild_props();
 	return {};
+}
+
+std::expected<void, MapError> MapWorld::downgrade_settlement(int32_t tx, int32_t ty) noexcept {
+	if (!detail::in_bounds(tx, ty, m_width, m_height)) {
+		return std::unexpected(MapError::OutOfBounds);
+	}
+	const uint32_t ux = static_cast<uint32_t>(tx);
+	const uint32_t uy = static_cast<uint32_t>(ty);
+	MapTile& t = m_tiles[detail::tile_idx(ux, uy, m_width)];
+	if (t.settlement != SettlementState::LargeActive) {
+		return std::unexpected(MapError::InvalidSettlementTransition);
+	}
+	t.settlement = SettlementState::SmallActive;
+	t.settlement_decay = 0.0f;
+	mark_tile_dirty(ux, uy, true);
+	push_change(ux, uy, t.biome, t.biome, SettlementState::LargeActive, SettlementState::SmallActive, MapChangeReason::SettlementDowngraded);
+	return {};
+}
+
+float MapWorld::consume_herb_food(int32_t tx, int32_t ty, float requested) noexcept {
+	if (requested <= 0.0f || !detail::in_bounds(tx, ty, m_width, m_height)) {
+		return 0.0f;
+	}
+	MapTile& t = m_tiles[detail::tile_idx(static_cast<uint32_t>(tx), static_cast<uint32_t>(ty), m_width)];
+	const float taken = std::min(requested, std::max(0.0f, t.herb_food));
+	t.herb_food = std::max(0.0f, t.herb_food - taken);
+	return taken;
+}
+
+float MapWorld::consume_meat_food(int32_t tx, int32_t ty, float requested) noexcept {
+	if (requested <= 0.0f || !detail::in_bounds(tx, ty, m_width, m_height)) {
+		return 0.0f;
+	}
+	MapTile& t = m_tiles[detail::tile_idx(static_cast<uint32_t>(tx), static_cast<uint32_t>(ty), m_width)];
+	const float taken = std::min(requested, std::max(0.0f, t.meat_food));
+	t.meat_food = std::max(0.0f, t.meat_food - taken);
+	return taken;
 }
 
 std::expected<void, MapError> MapWorld::mark_settlement_extinct(int32_t tx, int32_t ty) noexcept {
@@ -357,7 +390,6 @@ std::expected<void, MapError> MapWorld::mark_settlement_extinct(int32_t tx, int3
 	t.settlement_decay = 0.0f;
 	mark_tile_dirty(ux, uy, true);
 	push_change(ux, uy, t.biome, t.biome, old_s, ruined_s, MapChangeReason::SettlementRuined);
-	rebuild_props();
 	return {};
 }
 
@@ -371,8 +403,13 @@ std::expected<void, MapError> MapWorld::apply_activity_pressure(
 	if (!detail::in_bounds(tx, ty, m_width, m_height)) {
 		return std::unexpected(MapError::OutOfBounds);
 	}
-	const int32_t r = std::max(1, static_cast<int32_t>(std::ceil(radius)));
-	const float r_sq = radius * radius;
+	if (!std::isfinite(radius) || !std::isfinite(intensity)) {
+		return std::unexpected(MapError::OutOfBounds);
+	}
+	// 统一夹紧半径，避免误传超大值把主线程拖进 O(r^2) 死循环
+	const float safe_radius = std::clamp(radius, 0.5f, 24.0f);
+	const int32_t r = std::max(1, static_cast<int32_t>(std::ceil(safe_radius)));
+	const float r_sq = safe_radius * safe_radius;
 	const float clamped_int = std::clamp(intensity, 0.05f, 2.0f);
 
 	for (int32_t dy = -r; dy <= r; ++dy) {
@@ -392,7 +429,7 @@ std::expected<void, MapError> MapWorld::apply_activity_pressure(
 			if (t.biome == Biome::Water || t.biome == Biome::Mountain) {
 				continue;
 			}
-			const float falloff = 1.0f - std::sqrt(d2) / std::max(0.5f, radius);
+			const float falloff = 1.0f - std::sqrt(d2) / std::max(0.5f, safe_radius);
 			const float step_push = 0.22f * clamped_int * falloff;
 
 			if (kind == ActivityKind::Overgraze) {
@@ -438,9 +475,6 @@ std::expected<void, MapError> MapWorld::apply_activity_pressure(
 		}
 	}
 
-	if (m_props_dirty) {
-		rebuild_props();
-	}
 	return {};
 }
 
@@ -494,9 +528,13 @@ std::expected<void, MapError> MapWorld::apply_divine_intervention(
 			}
 		}
 		MapTile& center = m_tiles[detail::tile_idx(cx, cy, m_width)];
-		if (center.biome != Biome::Water && (center.surface_flags & SurfaceFlag::SPIRIT_VEIN) == 0u) {
+		const bool is_wild_land = center.biome == Biome::Wasteland
+			|| center.biome == Biome::Forest
+			|| center.biome == Biome::Mountain;
+		if (is_wild_land && center.qi >= 92.0f && (center.surface_flags & SurfaceFlag::SPIRIT_VEIN) == 0u) {
 			center.surface_flags |= SurfaceFlag::SPIRIT_VEIN;
 			center.qi = 100.0f;
+			rebuild_near_vein_mask();
 			mark_tile_dirty(cx, cy, true);
 			push_change(cx, cy, center.biome, center.biome, center.settlement, center.settlement, MapChangeReason::DivineIntervention);
 		}
@@ -533,9 +571,6 @@ std::expected<void, MapError> MapWorld::apply_divine_intervention(
 		}
 	}
 
-	if (m_props_dirty) {
-		rebuild_props();
-	}
 	return {};
 }
 
@@ -596,7 +631,8 @@ std::expected<void, MapError> MapWorld::trigger_calamity(
 
 				case MapCalamityKind::Deluge:
 					t.moisture = std::min(1.0f, t.moisture + 0.65f * falloff);
-					if (d <= r_clamped * 0.42f && t.elevation < 0.52f && !detail::is_settlement_active(t.settlement)) {
+					// 任何聚落（含废墟）都不允许被淹成水域，避免废墟状态机永久卡死
+					if (d <= r_clamped * 0.42f && t.elevation < 0.52f && t.settlement == SettlementState::None) {
 						try_apply_biome_change(ux, uy, Biome::Water, MapChangeReason::Calamity);
 					} else if (t.biome == Biome::Wasteland) {
 						try_apply_biome_change(ux, uy, Biome::Plains, MapChangeReason::Calamity);
@@ -620,15 +656,14 @@ std::expected<void, MapError> MapWorld::trigger_calamity(
 	if (kind == MapCalamityKind::BlightEruption) {
 		MapTile& center = m_tiles[detail::tile_idx(cx, cy, m_width)];
 		if (center.biome != Biome::Water) {
-			center.surface_flags |= SurfaceFlag::BLIGHT_RIFT | SurfaceFlag::BLIGHT_SCORCHED;
+			// 只在命中既有裂隙时刷新它；否则仅做一次性煞气爆发，
+			// 避免每次煞潮都凭空新增一处永久裂隙（煞源只增不减）。
+			center.surface_flags |= SurfaceFlag::BLIGHT_SCORCHED;
 			center.blight = 95.0f;
 			mark_tile_dirty(cx, cy, false);
 		}
 	}
 
-	if (m_props_dirty) {
-		rebuild_props();
-	}
 	return {};
 }
 

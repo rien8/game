@@ -3,6 +3,7 @@
 
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstdint>
 #include <print>
 #include <string>
@@ -36,6 +37,7 @@ void print_yearly_summary(
 		"[大荒 {:4} 年] 人口: {:4} | 部族: {:2} | 最高代数: {:3} | 异兽: {:3}/{:2}(妖:{}) | 天道本源: {:6.1f}",
 		year, pop, tribes, max_gen, herb, pred, yao, essence
 	);
+	std::fflush(stdout);
 }
 
 [[nodiscard]] SeedSummary run_seed_1000_years(uint64_t seed) noexcept {
@@ -68,14 +70,16 @@ void print_yearly_summary(
 		}
 
 		// 检查所有存活实体坐标合法性、水格不变量与预约食物守恒
-		const auto tiles = sim.tiles();
+		const auto tiles = sim.map().tiles();
+		const auto res_herb = sim.reserved_herb();
+		const auto res_meat = sim.reserved_meat();
 		double total_tile_reserved = 0.0;
 		for (size_t ti = 0; ti < tiles.size(); ++ti) {
-			if (tiles[ti].reserved_food < -0.01f) {
-				std::println("[FAIL] Negative tile.reserved_food ({:.3f}) at idx {}", tiles[ti].reserved_food, ti);
+			if (res_herb[ti] < -0.01f || res_meat[ti] < -0.01f) {
+				std::println("[FAIL] Negative reserved food ({:.3f}, {:.3f}) at idx {}", res_herb[ti], res_meat[ti], ti);
 				sum.invariants_ok = false;
 			}
-			total_tile_reserved += static_cast<double>(tiles[ti].reserved_food);
+			total_tile_reserved += static_cast<double>(res_herb[ti]) + static_cast<double>(res_meat[ti]);
 		}
 
 		double total_human_reserved = 0.0;
@@ -95,7 +99,7 @@ void print_yearly_summary(
 			} else {
 				const uint32_t tx = static_cast<uint32_t>(hm.x);
 				const uint32_t ty = static_cast<uint32_t>(hm.y);
-				if (tiles[static_cast<size_t>(ty) * sim.width() + tx].terrain == core::Terrain::Water) {
+				if (tiles[static_cast<size_t>(ty) * sim.width() + tx].biome == core::map::Biome::Water) {
 					std::println("[FAIL] Human standing on Water at ({}, {})", tx, ty);
 					sum.invariants_ok = false;
 				}
@@ -122,7 +126,7 @@ void print_yearly_summary(
 			} else {
 				const uint32_t tx = static_cast<uint32_t>(b.x);
 				const uint32_t ty = static_cast<uint32_t>(b.y);
-				if (tiles[static_cast<size_t>(ty) * sim.width() + tx].terrain == core::Terrain::Water) {
+				if (tiles[static_cast<size_t>(ty) * sim.width() + tx].biome == core::map::Biome::Water) {
 					std::println("[FAIL] Beast standing on Water at ({}, {})", tx, ty);
 					sum.invariants_ok = false;
 				}
@@ -282,6 +286,7 @@ void print_yearly_summary(
 		"[PASS] PCG Map 20-seed & 138-year evolution verified (terrain_rev={}, prop_rev={}, change_logs={})",
 		rev1.terrain_revision, rev1.prop_revision, logs.size()
 	);
+	std::fflush(stdout);
 	return true;
 }
 

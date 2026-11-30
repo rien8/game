@@ -26,26 +26,41 @@ namespace {
 }
 
 [[nodiscard]] int32_t find_best_forage_tile(
-	WorldSim::ConstTileGrid map,
+	std::span<const core::map::MapTile> tiles,
+	std::span<const float> res_herb,
+	std::span<const float> res_meat,
+	bool allow_meat,
 	int32_t cur_tx,
 	int32_t cur_ty,
 	uint32_t w,
 	uint32_t h,
 	int32_t blacklisted_tile,
 	int16_t& out_tx,
-	int16_t& out_ty
+	int16_t& out_ty,
+	uint8_t& out_food_kind
 ) noexcept {
-	constexpr float MIN_RESERVABLE_FOOD = 5.0f;
+	constexpr float MIN_RESERVABLE_FOOD = 10.0f;
 
 	// 快速路径：优先检查当前脚下格子（零邻域扫描开销）
 	if (detail::in_bounds(cur_tx, cur_ty, w, h)) {
-		const int32_t cur_idx = static_cast<int32_t>(detail::tile_index(cur_tx, cur_ty, w));
-		if (cur_idx != blacklisted_tile) {
-			const Tile& ct = map[static_cast<size_t>(cur_ty), static_cast<size_t>(cur_tx)];
-			if (ct.terrain != Terrain::Water && (ct.food - ct.reserved_food) >= MIN_RESERVABLE_FOOD && ct.blight < 40.0f) {
-				out_tx = static_cast<int16_t>(cur_tx);
-				out_ty = static_cast<int16_t>(cur_ty);
-				return 0;
+		const size_t cur_idx = detail::tile_index(cur_tx, cur_ty, w);
+		if (static_cast<int32_t>(cur_idx) != blacklisted_tile) {
+			const core::map::MapTile& ct = tiles[cur_idx];
+			if (ct.biome != core::map::Biome::Water && ct.blight < 40.0f) {
+				const float avail_herb = ct.herb_food - res_herb[cur_idx];
+				const float avail_meat = allow_meat ? (ct.meat_food - res_meat[cur_idx]) : 0.0f;
+				if (avail_meat >= MIN_RESERVABLE_FOOD && avail_meat * 1.35f >= avail_herb) {
+					out_tx = static_cast<int16_t>(cur_tx);
+					out_ty = static_cast<int16_t>(cur_ty);
+					out_food_kind = 2u;
+					return 0;
+				}
+				if (avail_herb >= MIN_RESERVABLE_FOOD) {
+					out_tx = static_cast<int16_t>(cur_tx);
+					out_ty = static_cast<int16_t>(cur_ty);
+					out_food_kind = 1u;
+					return 0;
+				}
 			}
 		}
 	}
@@ -55,6 +70,7 @@ namespace {
 	int32_t best_tx = -1;
 	int32_t best_ty = -1;
 	int32_t best_manhattan = 0;
+	uint8_t best_kind = 0u;
 
 	for (int32_t dy = -SCAN_R; dy <= SCAN_R; dy += 2) {
 		for (int32_t dx = -SCAN_R; dx <= SCAN_R; dx += 2) {
@@ -63,25 +79,40 @@ namespace {
 			if (!detail::in_bounds(nx, ny, w, h)) {
 				continue;
 			}
-			const int32_t tile_idx = static_cast<int32_t>(detail::tile_index(nx, ny, w));
-			if (tile_idx == blacklisted_tile) {
+			const size_t tile_idx = detail::tile_index(nx, ny, w);
+			if (static_cast<int32_t>(tile_idx) == blacklisted_tile) {
 				continue;
 			}
-			const Tile& nt = map[static_cast<size_t>(ny), static_cast<size_t>(nx)];
-			if (nt.terrain == Terrain::Water) {
-				continue;
-			}
-			const float available = nt.food - nt.reserved_food;
-			if (available < MIN_RESERVABLE_FOOD) {
+			const core::map::MapTile& nt = tiles[tile_idx];
+			if (nt.biome == core::map::Biome::Water) {
 				continue;
 			}
 			const int32_t manhattan = std::abs(dx) + std::abs(dy);
-			const float score = available - 0.5f * nt.blight - 0.6f * static_cast<float>(manhattan);
-			if (score > best_score) {
-				best_score = score;
-				best_tx = nx;
-				best_ty = ny;
-				best_manhattan = manhattan;
+			const float penalty = 0.5f * nt.blight + 0.6f * static_cast<float>(manhattan);
+
+			const float avail_herb = nt.herb_food - res_herb[tile_idx];
+			if (avail_herb >= MIN_RESERVABLE_FOOD) {
+				const float score = avail_herb - penalty;
+				if (score > best_score) {
+					best_score = score;
+					best_tx = nx;
+					best_ty = ny;
+					best_manhattan = manhattan;
+					best_kind = 1u;
+				}
+			}
+			if (allow_meat) {
+				const float avail_meat = nt.meat_food - res_meat[tile_idx];
+				if (avail_meat >= MIN_RESERVABLE_FOOD) {
+					const float score = avail_meat * 1.35f - penalty;
+					if (score > best_score) {
+						best_score = score;
+						best_tx = nx;
+						best_ty = ny;
+						best_manhattan = manhattan;
+						best_kind = 2u;
+					}
+				}
 			}
 		}
 	}
@@ -89,10 +120,12 @@ namespace {
 	if (best_tx < 0) {
 		out_tx = -1;
 		out_ty = -1;
+		out_food_kind = 0u;
 		return 0;
 	}
 	out_tx = static_cast<int16_t>(best_tx);
 	out_ty = static_cast<int16_t>(best_ty);
+	out_food_kind = best_kind;
 	return best_manhattan;
 }
 
@@ -102,7 +135,7 @@ void WorldSim::step_humans_and_tribes() noexcept {
 	detail::Rng rng{.state = m_rng_state};
 	const uint32_t w = m_width;
 	const uint32_t h = m_height;
-	TileGrid map = grid();
+	const auto tiles = m_map.tiles();
 
 	const uint32_t gw = (w + detail::GRID_CELL_SIZE - 1u) >> detail::GRID_CELL_SHIFT;
 	const uint32_t gh = (h + detail::GRID_CELL_SIZE - 1u) >> detail::GRID_CELL_SHIFT;
@@ -179,7 +212,7 @@ void WorldSim::step_humans_and_tribes() noexcept {
 
 		const int32_t cur_tx = std::clamp(static_cast<int32_t>(hm.x), 0, static_cast<int32_t>(w) - 1);
 		const int32_t cur_ty = std::clamp(static_cast<int32_t>(hm.y), 0, static_cast<int32_t>(h) - 1);
-		Tile& cur_tile = map[static_cast<size_t>(cur_ty), static_cast<size_t>(cur_tx)];
+		const core::map::MapTile& cur_tile = tiles[detail::tile_index(cur_tx, cur_ty, w)];
 
 		if (cur_tile.blight > m_cfg.human_blight_damage_threshold) {
 			float resist = 1.0f;
@@ -215,7 +248,7 @@ void WorldSim::step_humans_and_tribes() noexcept {
 				const float cy = std::clamp(tribe.camp_y + rng.range_f32(-wander_r, wander_r), 1.0f, static_cast<float>(h) - 2.0f);
 				const int32_t tx = static_cast<int32_t>(cx);
 				const int32_t ty = static_cast<int32_t>(cy);
-				if (map[static_cast<size_t>(ty), static_cast<size_t>(tx)].terrain == Terrain::Water) {
+				if (tiles[detail::tile_index(tx, ty, w)].biome == core::map::Biome::Water) {
 					continue;
 				}
 				if (static_cast<int32_t>(detail::tile_index(tx, ty, w)) == failed_idx) {
@@ -330,7 +363,7 @@ void WorldSim::step_humans_and_tribes() noexcept {
 			hm.target_y = std::clamp(hm.y + flee_dy, 1.0f, static_cast<float>(h) - 2.0f);
 			hm.intent.target_tx = static_cast<int16_t>(hm.target_x);
 			hm.intent.target_ty = static_cast<int16_t>(hm.target_y);
-			detail::move_with_sliding(hm.x, hm.y, hm.facing, flee_dx, flee_dy, move_spd * 1.25f, w, h, m_tiles);
+			detail::move_with_sliding(hm.x, hm.y, hm.facing, flee_dx, flee_dy, move_spd * 1.25f, w, h, tiles);
 			continue;
 		}
 
@@ -349,8 +382,9 @@ void WorldSim::step_humans_and_tribes() noexcept {
 				return false;
 			}
 			if (hm.intent.type == ActionType::Forage) {
-				const Tile& dst_tile = map[static_cast<size_t>(hm.intent.target_ty), static_cast<size_t>(hm.intent.target_tx)];
-				return dst_tile.food >= 1.0f || hm.intent.reserved_amount > 0.0f;
+				const core::map::MapTile& dst_tile = tiles[detail::tile_index(hm.intent.target_tx, hm.intent.target_ty, w)];
+				const float avail = (hm.intent.reserved_kind == 2u) ? dst_tile.meat_food : dst_tile.herb_food;
+				return avail >= 1.0f || hm.intent.reserved_amount > 0.0f;
 			}
 			return true;
 		};
@@ -425,13 +459,32 @@ void WorldSim::step_humans_and_tribes() noexcept {
 						const int32_t failed_idx = (hm.intent.blacklist_ticks > 0) ? hm.intent.last_failed_tile : -1;
 						int16_t ftx = -1;
 						int16_t fty = -1;
-						const int32_t manhattan = find_best_forage_tile(map, cur_tx, cur_ty, w, h, failed_idx, ftx, fty);
-						if (ftx >= 0 && fty >= 0) {
-							// 防线 2：原子占坑预约食物
-							constexpr float RESERVE_AMT = 5.0f;
-							Tile& dst_tile = map[static_cast<size_t>(fty), static_cast<size_t>(ftx)];
-							dst_tile.reserved_food += RESERVE_AMT;
+						uint8_t food_kind = 0u;
+						const int32_t manhattan = find_best_forage_tile(
+							tiles,
+							m_reserved_herb,
+							m_reserved_meat,
+							has_hunting,
+							cur_tx,
+							cur_ty,
+							w,
+							h,
+							failed_idx,
+							ftx,
+							fty,
+							food_kind
+						);
+						if (ftx >= 0 && fty >= 0 && food_kind != 0u) {
+							// 防线 2：原子占坑预约食物（预约量必须等于实际进食量，否则会重复预订同一格）
+							constexpr float RESERVE_AMT = 10.0f;
+							const size_t dst_idx = detail::tile_index(ftx, fty, w);
+							if (food_kind == 2u) {
+								m_reserved_meat[dst_idx] += RESERVE_AMT;
+							} else {
+								m_reserved_herb[dst_idx] += RESERVE_AMT;
+							}
 							hm.intent.reserved_amount = RESERVE_AMT;
+							hm.intent.reserved_kind = food_kind;
 							hm.intent.type = ActionType::Forage;
 							hm.intent.target_tx = ftx;
 							hm.intent.target_ty = fty;
@@ -534,7 +587,7 @@ void WorldSim::step_humans_and_tribes() noexcept {
 					Beast& target = m_beasts[static_cast<size_t>(target_idx)];
 					const float d2 = detail::dist_sq(hm.x, hm.y, target.x, target.y);
 					if (d2 > 1.35f * 1.35f) {
-						detail::move_with_sliding(hm.x, hm.y, hm.facing, target.x - hm.x, target.y - hm.y, move_spd * 1.15f, w, h, m_tiles);
+						detail::move_with_sliding(hm.x, hm.y, hm.facing, target.x - hm.x, target.y - hm.y, move_spd * 1.15f, w, h, tiles);
 					} else {
 						hm.facing = detail::facing_from_delta(target.x - hm.x, target.y - hm.y, hm.facing);
 						if (hm.action_timer == 0) {
@@ -598,7 +651,7 @@ void WorldSim::step_humans_and_tribes() noexcept {
 				const float angle = static_cast<float>(m_tick_count + hm.id * 17u) * 0.08f;
 				const float wx = tribe.camp_x + std::cos(angle) * 2.2f;
 				const float wy = tribe.camp_y + std::sin(angle) * 2.2f;
-				detail::move_with_sliding(hm.x, hm.y, hm.facing, wx - hm.x, wy - hm.y, move_spd * 0.65f, w, h, m_tiles);
+				detail::move_with_sliding(hm.x, hm.y, hm.facing, wx - hm.x, wy - hm.y, move_spd * 0.65f, w, h, tiles);
 				const float spring_mult = (tribe.totem == TotemType::SpiritSpring) ? 1.3f : 1.0f;
 				tribe.faith += 0.0035f * spring_mult;
 				if (!has_firecraft && (hm.traits & TraitMask::FIRE_MASTERY) != 0u && rng.chance(0.0004f)) {
@@ -610,19 +663,23 @@ void WorldSim::step_humans_and_tribes() noexcept {
 				const float d2 = detail::dist_sq(hm.x, hm.y, hm.target_x, hm.target_y);
 				if (d2 > arrival_r2) {
 					const float spd_scale = (hm.intent.type == ActionType::Wander) ? 0.75f : 1.0f;
-					detail::move_with_sliding(hm.x, hm.y, hm.facing, hm.target_x - hm.x, hm.target_y - hm.y, move_spd * spd_scale, w, h, m_tiles);
+					detail::move_with_sliding(hm.x, hm.y, hm.facing, hm.target_x - hm.x, hm.target_y - hm.y, move_spd * spd_scale, w, h, tiles);
 				}
 
 				if (detail::dist_sq(hm.x, hm.y, hm.target_x, hm.target_y) <= arrival_r2) {
 					if (hm.intent.type == ActionType::Forage) {
+						const uint8_t food_kind = hm.intent.reserved_kind;
 						release_human_reservation(hm);
 						if (hm.intent.target_tx >= 0 && hm.intent.target_ty >= 0
 							&& hm.intent.target_tx < static_cast<int16_t>(w)
 							&& hm.intent.target_ty < static_cast<int16_t>(h)) {
-							Tile& dst_tile = map[static_cast<size_t>(hm.intent.target_ty), static_cast<size_t>(hm.intent.target_tx)];
-							const float eaten = std::min(10.0f, dst_tile.food);
-							dst_tile.food = std::max(0.0f, dst_tile.food - eaten);
-							hm.hunger = std::min(100.0f, hm.hunger + eaten * (has_firecraft ? 6.2f : 4.8f));
+							if (food_kind == 2u) {
+								const float eaten = m_map.consume_meat_food(hm.intent.target_tx, hm.intent.target_ty, 10.0f);
+								hm.hunger = std::min(100.0f, hm.hunger + eaten * (has_firecraft ? 8.2f : 6.5f));
+							} else {
+								const float eaten = m_map.consume_herb_food(hm.intent.target_tx, hm.intent.target_ty, 10.0f);
+								hm.hunger = std::min(100.0f, hm.hunger + eaten * (has_firecraft ? 6.2f : 4.8f));
+							}
 						}
 						hm.intent.target_tx = -1;
 						hm.intent.target_ty = -1;
@@ -805,6 +862,7 @@ void WorldSim::step_humans_and_tribes() noexcept {
 			}
 		}
 
+		const auto main_land = m_map.main_land_mask();
 		const size_t initial_tribe_vec_size = m_tribes.size();
 		for (size_t ti = 0; ti < initial_tribe_vec_size; ++ti) {
 			Tribe& tr = m_tribes[ti];
@@ -812,11 +870,31 @@ void WorldSim::step_humans_and_tribes() noexcept {
 				continue;
 			}
 
+			const int32_t camp_tx = std::clamp(static_cast<int32_t>(tr.camp_x), 0, static_cast<int32_t>(w) - 1);
+			const int32_t camp_ty = std::clamp(static_cast<int32_t>(tr.camp_y), 0, static_cast<int32_t>(h) - 1);
+
 			if (tr.member_count == 0u) {
 				tr.alive = false;
 				--alive_tribe_count;
+				(void)m_map.mark_settlement_extinct(camp_tx, camp_ty);
 				push_event(EventType::TribeExtinct, tr.id, 0, 0, 0, tr.camp_x, tr.camp_y);
 				continue;
+			}
+
+			// 部族规模与地图聚落四阶段动态升降级同步
+			const uint32_t tech_cnt = ((tr.tech_mask & TechMask::FIRECRAFT) != 0u ? 1u : 0u)
+				+ ((tr.tech_mask & TechMask::HUNTING) != 0u ? 1u : 0u)
+				+ ((tr.tech_mask & TechMask::HERBOLOGY) != 0u ? 1u : 0u);
+			const bool should_be_large = (tr.member_count >= 25u || tech_cnt >= 2u);
+			const auto cur_settle = m_map.tile_at(camp_tx, camp_ty).settlement;
+			if (cur_settle == core::map::SettlementState::None
+				|| cur_settle == core::map::SettlementState::SmallRuined
+				|| cur_settle == core::map::SettlementState::LargeRuined) {
+				(void)m_map.place_settlement(camp_tx, camp_ty, should_be_large);
+			} else if (cur_settle == core::map::SettlementState::SmallActive && should_be_large) {
+				(void)m_map.upgrade_settlement(camp_tx, camp_ty);
+			} else if (cur_settle == core::map::SettlementState::LargeActive && tr.member_count < 12u) {
+				(void)m_map.downgrade_settlement(camp_tx, camp_ty);
 			}
 
 			// 孤寡并族检查
@@ -858,6 +936,7 @@ void WorldSim::step_humans_and_tribes() noexcept {
 						tr.member_count = 0;
 						tr.alive = false;
 						--alive_tribe_count;
+						(void)m_map.mark_settlement_extinct(camp_tx, camp_ty);
 						push_event(EventType::TribeMerged, tr.id, dst.id, 0, 0, dst.camp_x, dst.camp_y);
 						continue;
 					}
@@ -893,7 +972,7 @@ void WorldSim::step_humans_and_tribes() noexcept {
 						const uint32_t tx = rng.range_u32(8, w - 9);
 						const uint32_t ty = rng.range_u32(8, h - 9);
 						const size_t idx = static_cast<size_t>(ty) * w + tx;
-						if (m_main_land_mask[idx] == 0) {
+						if (main_land[idx] == 0) {
 							continue;
 						}
 						const float fx = static_cast<float>(tx) + 0.5f;
@@ -908,8 +987,12 @@ void WorldSim::step_humans_and_tribes() noexcept {
 						if (!valid) {
 							continue;
 						}
-						const Tile& t = map[static_cast<size_t>(ty), static_cast<size_t>(tx)];
-						const float score = t.food + t.qi * 0.5f - t.blight * 2.0f;
+						const core::map::MapTile& t = tiles[idx];
+						// main_land 是生成期快照，Deluge 之后可能已过期，必须再看当前 biome
+						if (t.biome == core::map::Biome::Water) {
+							continue;
+						}
+						const float score = t.herb_food + t.meat_food + t.qi * 0.5f - t.blight * 2.0f;
 						if (score > best_score) {
 							best_score = score;
 							new_cx = fx;
@@ -918,6 +1001,10 @@ void WorldSim::step_humans_and_tribes() noexcept {
 					}
 
 					if (new_cx > 0.0f) {
+						// 地图拒绝落点（水域/越界）时不要凭空建立部族
+						if (!m_map.place_settlement(static_cast<int32_t>(new_cx), static_cast<int32_t>(new_cy), false)) {
+							continue;
+						}
 						const uint32_t new_id = m_next_tribe_id++;
 						Tribe new_tribe{
 							.id = new_id,

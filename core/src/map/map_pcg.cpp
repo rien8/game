@@ -364,6 +364,7 @@ std::expected<void, MapError> MapWorld::generate(
 	}
 
 	(void)detail::compute_main_land_mask(m_tiles, width, height, m_land_mask);
+	m_land_mask_dirty = false;
 
 	// ------------------------------------------------------------------------
 	// Step 4: 布置灵脉节点与荒地瘴气裂隙
@@ -432,7 +433,7 @@ std::expected<void, MapError> MapWorld::generate(
 	// ------------------------------------------------------------------------
 	// Step 5: 生成 Y 排序 2.5D 立面地物簇并初始化脏修订号
 	// ------------------------------------------------------------------------
-	rebuild_props();
+	rebuild_near_vein_mask();
 	mark_all_dirty();
 	return {};
 }

@@ -19,7 +19,6 @@ std::expected<CastOutcome, Error> WorldSim::cast_power(
 	}
 
 	detail::Rng rng{.state = m_rng_state};
-	TileGrid map = grid();
 	const float fx = static_cast<float>(tile_x) + 0.5f;
 	const float fy = static_cast<float>(tile_y) + 0.5f;
 
@@ -39,34 +38,11 @@ std::expected<CastOutcome, Error> WorldSim::cast_power(
 				.essence_spent = m_cfg.power_gather_qi_cost,
 			};
 
-			const int32_t R = static_cast<int32_t>(std::ceil(m_cfg.power_gather_qi_radius));
-			for (int32_t dy = -R; dy <= R; ++dy) {
-				for (int32_t dx = -R; dx <= R; ++dx) {
-					const int32_t nx = tile_x + dx;
-					const int32_t ny = tile_y + dy;
-					if (!detail::in_bounds(nx, ny, m_width, m_height)) {
-						continue;
-					}
-					const float d = std::sqrt(static_cast<float>(dx * dx + dy * dy));
-					if (d > m_cfg.power_gather_qi_radius) {
-						continue;
-					}
-					Tile& t = map[static_cast<size_t>(ny), static_cast<size_t>(nx)];
-					if (t.terrain == Terrain::Water) {
-						continue;
-					}
-					const float falloff = 1.0f - d / m_cfg.power_gather_qi_radius;
-					t.qi = std::min(100.0f, t.qi + 55.0f * falloff);
-					t.food = std::min(100.0f, t.food + 45.0f * falloff);
-					t.blight = std::max(0.0f, t.blight - 20.0f * falloff);
-				}
-			}
-
-			Tile& center = map[static_cast<size_t>(tile_y), static_cast<size_t>(tile_x)];
-			if ((center.terrain == Terrain::Wasteland || center.terrain == Terrain::Forest) && center.qi >= 92.0f) {
-				center.terrain = Terrain::SpiritVein;
-				out.spirit_vein_created = true;
-			}
+			const auto tiles = m_map.tiles();
+			const bool had_vein = (tiles[detail::tile_index(tile_x, tile_y, m_width)].surface_flags & core::map::SurfaceFlag::SPIRIT_VEIN) != 0u;
+			(void)m_map.apply_divine_intervention(core::map::DivineMapPower::GatherQi, tile_x, tile_y);
+			const bool has_vein = (m_map.tiles()[detail::tile_index(tile_x, tile_y, m_width)].surface_flags & core::map::SurfaceFlag::SPIRIT_VEIN) != 0u;
+			out.spirit_vein_created = (!had_vein && has_vein);
 
 			for (Human& hm : m_humans) {
 				if (!hm.alive) {
@@ -102,25 +78,7 @@ std::expected<CastOutcome, Error> WorldSim::cast_power(
 				.essence_spent = m_cfg.power_thunder_cost,
 			};
 
-			const int32_t R = static_cast<int32_t>(std::ceil(m_cfg.power_thunder_outer_radius));
-			for (int32_t dy = -R; dy <= R; ++dy) {
-				for (int32_t dx = -R; dx <= R; ++dx) {
-					const int32_t nx = tile_x + dx;
-					const int32_t ny = tile_y + dy;
-					if (!detail::in_bounds(nx, ny, m_width, m_height)) {
-						continue;
-					}
-					const float d = std::sqrt(static_cast<float>(dx * dx + dy * dy));
-					if (d > m_cfg.power_thunder_outer_radius) {
-						continue;
-					}
-					Tile& t = map[static_cast<size_t>(ny), static_cast<size_t>(nx)];
-					t.blight = std::max(0.0f, t.blight - 85.0f * (1.0f - d / (m_cfg.power_thunder_outer_radius + 1.0f)));
-					if (t.is_blight_rift && d <= m_cfg.power_thunder_inner_radius) {
-						t.rift_suppressed_ticks = static_cast<uint16_t>(20u * TICKS_PER_YEAR);
-					}
-				}
-			}
+			(void)m_map.apply_divine_intervention(core::map::DivineMapPower::HeavenThunder, tile_x, tile_y);
 
 			const float inner_r2 = m_cfg.power_thunder_inner_radius * m_cfg.power_thunder_inner_radius;
 			const float outer_r2 = m_cfg.power_thunder_outer_radius * m_cfg.power_thunder_outer_radius;
@@ -145,6 +103,12 @@ std::expected<CastOutcome, Error> WorldSim::cast_power(
 					++out.affected_beasts;
 					if (b.hp <= 0.0f) {
 						b.alive = false;
+						// 外圈补刀同样算“天雷诛妖”，必须计入统计并写入史诗事件，
+						// 否则与内圈击杀口径不一致（《大荒纪事》会漏记）。
+						if (b.is_ancient_yao) {
+							++m_ancient_yao_slain_count;
+							push_event(EventType::AncientYaoSlain, 0, b.id, b.yao_prefix_id, b.species_name_id, b.x, b.y);
+						}
 					} else if (!b.is_ancient_yao) {
 						b.state = BeastState::Flee;
 					}
@@ -261,6 +225,10 @@ std::expected<CastOutcome, Error> WorldSim::cast_power(
 					++out.affected_humans;
 				}
 			}
+
+			const int32_t camp_tx = std::clamp(static_cast<int32_t>(tr.camp_x), 0, static_cast<int32_t>(m_width) - 1);
+			const int32_t camp_ty = std::clamp(static_cast<int32_t>(tr.camp_y), 0, static_cast<int32_t>(m_height) - 1);
+			(void)m_map.apply_activity_pressure(core::map::ActivityKind::Fertilize, camp_tx, camp_ty, 4.0f, 0.35f);
 
 			push_event(EventType::DivineMiracle, tr.id, 0, static_cast<uint32_t>(PowerId::Enlighten), out.unlocked_tech, tr.camp_x, tr.camp_y);
 			return out;

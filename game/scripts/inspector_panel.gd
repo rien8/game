@@ -4,8 +4,13 @@ class_name InspectorPanel
 signal follow_toggled(enabled: bool)
 signal closed()
 
+const PORTRAIT_CHIEFTAIN := preload("res://assets/sprites/portrait_human_chieftain.png")
+const PORTRAIT_SHAMANESS := preload("res://assets/sprites/portrait_human_shamaness.png")
+
 @onready var title_label: Label = %InspectorTitle
 @onready var subtitle_label: Label = %InspectorSubtitle
+@onready var portrait_frame: PanelContainer = %PortraitFrame
+@onready var portrait_rect: TextureRect = %InspectorPortrait
 @onready var body_label: RichTextLabel = %InspectorBody
 @onready var traits_section: VBoxContainer = %TraitsSection
 @onready var traits_header: Label = %TraitsHeader
@@ -23,6 +28,7 @@ var _last_pill_key: String = ""
 func _ready() -> void:
 	visible = false
 	add_theme_stylebox_override("panel", InkLuxuryTheme.make_panel_style(16.0, 16.0))
+	portrait_frame.add_theme_stylebox_override("panel", InkLuxuryTheme.make_panel_style(3.0, 3.0))
 	InkLuxuryTheme.apply_ink_button(close_btn, 8.0, 2.0)
 
 	follow_check.toggled.connect(func(on: bool) -> void: follow_toggled.emit(on))
@@ -51,6 +57,7 @@ func refresh(bridge: WorldBridge) -> Dictionary:
 		return {}
 	var d: Dictionary = bridge.get_entity_detail(selected_kind, selected_id)
 	if not d.get("alive", false):
+		portrait_frame.visible = false
 		title_label.text = "【已逝 / 覆灭】"
 		subtitle_label.text = "生灭无常"
 		body_label.text = "[color=#9BA0A6]所察生灵已归于大荒尘土。[/color]"
@@ -60,6 +67,8 @@ func refresh(bridge: WorldBridge) -> Dictionary:
 		return d
 
 	if selected_kind == 1:
+		portrait_rect.texture = PORTRAIT_SHAMANESS if str(d.get("sex", "")) == "女" else PORTRAIT_CHIEFTAIN
+		portrait_frame.visible = true
 		title_label.text = "%s（%s）" % [d.get("name", ""), d.get("sex", "")]
 		subtitle_label.text = "%s · %s · 第 %d 代" % [d.get("tribe_name", ""), d.get("totem_name", ""), d.get("generation", 1)]
 		body_label.text = (
@@ -73,6 +82,7 @@ func refresh(bridge: WorldBridge) -> Dictionary:
 		tech_section.visible = false
 
 	elif selected_kind == 2:
+		portrait_frame.visible = false
 		var is_yao: bool = d.get("is_ancient_yao", false)
 		var sp_type: String = str(d.get("species_type", ""))
 		title_label.text = d.get("name", "")
@@ -89,6 +99,8 @@ func refresh(bridge: WorldBridge) -> Dictionary:
 		tech_section.visible = false
 
 	elif selected_kind == 3:
+		portrait_rect.texture = PORTRAIT_CHIEFTAIN
+		portrait_frame.visible = true
 		title_label.text = "%s" % d.get("name", "")
 		subtitle_label.text = "图腾聚落 · %s" % d.get("totem_name", "")
 		body_label.text = (
