@@ -6,6 +6,22 @@ const Assets := preload("res://scripts/asset_manifest.gd")
 const RunCfg := preload("res://scripts/run_config.gd")
 const WORLD_MAP_SCENE := preload("res://scenes/world_map.tscn")
 
+## P4.3 五个首领面板：政令坞 / 科技树 / 炼器坊 / 异兽志 / 先遣队。
+const PANEL_SCENES := {
+	"command": preload("res://scenes/command_dock.tscn"),
+	"tech": preload("res://scenes/tech_panel.tscn"),
+	"forge": preload("res://scenes/forge_panel.tscn"),
+	"bestiary": preload("res://scenes/bestiary_panel.tscn"),
+	"vanguard": preload("res://scenes/vanguard_panel.tscn"),
+}
+const PANEL_LABELS := {
+	"command": "政令坞",
+	"tech": "科技树",
+	"forge": "炼器坊",
+	"bestiary": "异兽志",
+	"vanguard": "先遣队",
+}
+
 const GOLD := Color("#D4B475")
 const PAPER := Color("#F0EBE1")
 const SMOKE := Color("#9BA0A6")
@@ -57,6 +73,10 @@ var _auto_accum := 0.0
 var _log_lines: PackedStringArray = PackedStringArray()
 var _run_summary := ""
 
+## 打开中的首领面板（null = 无面板；有面板时自动推演暂停）。
+var _panel: Control = null
+var _panel_id := ""
+
 @onready var _background: ColorRect = $Background
 @onready var _topbar: PanelContainer = $Margin/Layout/TopBar
 @onready var _date_label: Label = $Margin/Layout/TopBar/TopHBox/DateLabel
@@ -77,6 +97,14 @@ var _run_summary := ""
 @onready var _back_btn: Button = $Margin/Layout/Footer/BackButton
 @onready var _status: Label = $Margin/Layout/Footer/StatusLabel
 @onready var _error_dialog: AcceptDialog = $ErrorDialog
+@onready var _panel_layer: CanvasLayer = $PanelLayer
+@onready var _panel_buttons := {
+	"command": $Margin/Layout/PanelBar/CommandDockButton,
+	"tech": $Margin/Layout/PanelBar/TechPanelButton,
+	"forge": $Margin/Layout/PanelBar/ForgePanelButton,
+	"bestiary": $Margin/Layout/PanelBar/BestiaryPanelButton,
+	"vanguard": $Margin/Layout/PanelBar/VanguardPanelButton,
+}
 
 var _sb_side: StyleBox = null
 var _sb_map: StyleBox = null
@@ -143,6 +171,8 @@ func _fit_map_camera() -> void:
 
 
 func _process(delta: float) -> void:
+	if _panel != null:
+		return
 	if not _playing or _paused or _world == null:
 		return
 	_auto_accum += delta
@@ -319,6 +349,10 @@ func _apply_styles() -> void:
 func _wire_buttons() -> void:
 	for button in [_step30_btn, _step1_btn, _pause_btn, _back_btn]:
 		_apply_button_skin(button as Button)
+	for id in _panel_buttons.keys():
+		var panel_button: Button = _panel_buttons[id]
+		_apply_button_skin(panel_button)
+		panel_button.pressed.connect(_on_panel_button.bind(String(id)))
 	_step30_btn.text = "推进 30 天"
 	_step1_btn.text = "推进 1 天"
 	_pause_btn.text = "暂停"
@@ -328,6 +362,50 @@ func _wire_buttons() -> void:
 	_pause_btn.pressed.connect(_on_pause)
 	_back_btn.pressed.connect(_on_back)
 	_error_dialog.confirmed.connect(_on_back)
+
+
+# ---------------------------------------------------------------------------
+# P4.3 首领面板：CanvasLayer + 居中 Panel，关闭后回到世界壳（打开时暂停推演）。
+# ---------------------------------------------------------------------------
+
+func open_panel(id: String) -> bool:
+	if _world == null or not PANEL_SCENES.has(id):
+		return false
+	if _panel != null:
+		close_panel()
+	var panel_scene: PackedScene = PANEL_SCENES[id]
+	var panel := panel_scene.instantiate() as Control
+	if panel == null:
+		_set_status("面板「%s」实例化失败。" % String(PANEL_LABELS.get(id, id)), CINNABAR)
+		return false
+	_panel_layer.add_child(panel)
+	panel.setup(_world)
+	if panel.has_signal("closed"):
+		panel.closed.connect(close_panel)
+	_panel = panel
+	_panel_id = String(id)
+	_set_status(
+		"面板「%s」已打开：自动推演暂停，关闭后恢复。" % String(PANEL_LABELS.get(id, id)), GOLD
+	)
+	return true
+
+
+func close_panel() -> void:
+	if _panel == null:
+		return
+	var panel := _panel
+	_panel = null
+	_panel_id = ""
+	panel.queue_free()
+	_auto_accum = 0.0
+	if _playing and not _paused:
+		_set_status("已关闭面板，继续自动推演（每 %.1f 秒 1 天）。" % AUTO_STEP_INTERVAL, SMOKE)
+	else:
+		_set_status("已关闭面板。", SMOKE)
+
+
+func _on_panel_button(id: String) -> void:
+	open_panel(id)
 
 
 func _make_run_summary() -> String:
@@ -473,6 +551,8 @@ func _fail(message: String) -> void:
 	_playing = false
 	for button in [_step30_btn, _step1_btn, _pause_btn]:
 		(button as Button).disabled = true
+	for id in _panel_buttons.keys():
+		(_panel_buttons[id] as Button).disabled = true
 	_set_status(message, CINNABAR)
 	_error_dialog.dialog_text = message
 	_error_dialog.popup_centered()

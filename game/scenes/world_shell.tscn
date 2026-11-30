@@ -163,6 +163,54 @@ theme_override_font_sizes/font_size = 13
 text = "尚无天机纪事。"
 autowrap_mode = 2
 
+[node name="PanelBar" type="HBoxContainer" parent="Margin/Layout"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="PanelBarTitle" type="Label" parent="Margin/Layout/PanelBar"]
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_colors/font_color = Color(0.607843, 0.627451, 0.65098, 1)
+theme_override_font_sizes/font_size = 13
+text = "首领面板："
+
+[node name="CommandDockButton" type="Button" parent="Margin/Layout/PanelBar"]
+custom_minimum_size = Vector2(130, 40)
+layout_mode = 2
+text = "政令坞"
+
+[node name="TechPanelButton" type="Button" parent="Margin/Layout/PanelBar"]
+custom_minimum_size = Vector2(130, 40)
+layout_mode = 2
+text = "科技树"
+
+[node name="ForgePanelButton" type="Button" parent="Margin/Layout/PanelBar"]
+custom_minimum_size = Vector2(130, 40)
+layout_mode = 2
+text = "炼器坊"
+
+[node name="BestiaryPanelButton" type="Button" parent="Margin/Layout/PanelBar"]
+custom_minimum_size = Vector2(130, 40)
+layout_mode = 2
+text = "异兽志"
+
+[node name="VanguardPanelButton" type="Button" parent="Margin/Layout/PanelBar"]
+custom_minimum_size = Vector2(130, 40)
+layout_mode = 2
+text = "先遣队"
+
+[node name="PanelBarSpacer" type="Control" parent="Margin/Layout/PanelBar"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+
+[node name="PanelHintLabel" type="Label" parent="Margin/Layout/PanelBar"]
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_colors/font_color = Color(0.607843, 0.627451, 0.65098, 0.8)
+theme_override_font_sizes/font_size = 12
+text = "面板打开时自动暂停推演"
+
 [node name="Footer" type="HBoxContainer" parent="Margin/Layout"]
 layout_mode = 2
 theme_override_constants/separation = 12
@@ -204,3 +252,6 @@ title = "大荒天道"
 size = Vector2i(560, 200)
 dialog_text = "世界生成失败。"
 dialog_autowrap = true
+
+[node name="PanelLayer" type="CanvasLayer" parent="."]
+layer = 10

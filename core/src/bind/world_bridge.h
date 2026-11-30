@@ -84,6 +84,39 @@ public:
 	// 返回 0 = accepted；负值 = -static_cast<int>(CmdError)（缺失/非法参数 = -1）。
 	int64_t submit_command(int64_t p_kind, godot::Dictionary p_params);
 
+	// P4.3 只读目录表（单一真相源：直接遍历 core/include/data/ 的 constexpr 表，
+	// 不在 GDScript 侧镜像一份重复数据）。key 与元素结构见 .cpp 的 build_catalogs()：
+	//   buildings       Array[Dict]  id/name/tier/costs/build_days/...
+	//   techs           Array[Dict]  id/name/branch/era/cost/prereq_mask/prereqs/...
+	//   species         Array[Dict]  id/name/tier/body_size/habitat_mask/...
+	//   forge_recipes   Array[Dict]  id/output/input/required_building/required_tech/...
+	//   beast_patterns  Array[Dict]  id/species/granted_skill/required_tier
+	//   resources / foci / labor_channels / governor_modes / governor_orders /
+	//   tech_branches / eras / beast_tiers / domains / loot_kinds / item_kinds
+	//                   Array[String]（纯名字表，下标即枚举值）
+	//   data_version    int
+	// 未建世界也返回静态表（目录不依赖世界实例）；异常/分配失败返回空 Dictionary。
+	[[nodiscard]] godot::Dictionary catalogs() const;
+
+	// P4.3 聚落详情（政令坞 / 炼器坊 / 先遣队面板读建造队列、库存、劳力、改良、岗位）。
+	// 核心 Settlement 没有直接的「建造中队列」快照（snapshot().settlements 只有交错
+	// id/owner/center/radius/pop/capital），所以这里补一个只读查询：
+	//   id/owner/center_x/center_y/territory_radius/population/is_capital
+	//   stock            PackedInt32Array(6)      // ResourceKind 顺序
+	//   labor            PackedInt32Array(5)      // LaborChannel 顺序
+	//   mode/order        int + mode_name/order_name
+	//   build_queue      Array[Dict]{building, building_name, work_days_done,
+	//                                build_days, progress_per_mille, completed}
+	//   improvements     PackedInt32Array         // 已建成/已摆放建筑的 Building 值
+	//   improvement_tiles PackedInt32Array        // 交错 [id, x, y, building]
+	//   jobs             PackedInt32Array         // 交错 [human_id, channel]
+	//   territory_tiles  PackedInt32Array         // 交错 [x, y]（由 center+半径推导）
+	//   focus/tech_mask_lo/tech_mask_hi/researching/research_progress/research_cost
+	//                    —— 所属部落的研究状态（科技树面板用）；researching == Tech::Count
+	//                       表示空闲，research_cost 为 0 表示无在研。
+	// 找不到聚落 / 未建世界时返回空 Dictionary 并写 last_error()。
+	[[nodiscard]] godot::Dictionary settlement_detail(int64_t p_settlement_id) const;
+
 	// 版本 / 自检：桥接层版本 + 核心数据版本，供 P3.3 smoke 与 HUD 诊断使用。
 	[[nodiscard]] static godot::String core_version();
 

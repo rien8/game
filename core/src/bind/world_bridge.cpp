@@ -22,8 +22,12 @@
 #include "data/defs_common.h"
 #include "data/tech_defs.h"
 #include "data/building_defs.h"
+#include "data/forge_defs.h"
+#include "data/item_defs.h"
+#include "data/species_defs.h"
 #include "heaven/heaven_types.h"
 #include "sim/commands.h"
+#include "tribe/research.h"
 #include "tribe/settlement.h"
 #include "tribe/tribe_types.h"
 #include "tribe/vanguard.h"
@@ -143,6 +147,270 @@ template <typename PackedArray>
 	}
 	return p_tribulation.elapsed >= p_tribulation.warn_ticks ? 1 : 0;
 }
+
+// ---------------------------------------------------------------------------
+// P4.3 目录表（catalogs）：GDScript 侧的中文名表，下标即核心枚举值。
+//
+// 唯一真相源是 core/include/data/*.h 的 constexpr 表；这里只补「枚举 → 中文名」
+// 与扁平字段，绝不复制数值。改核心数据表后无需同步改绑定的数值，只要枚举顺序不变。
+// ---------------------------------------------------------------------------
+
+inline constexpr std::array<std::string_view, static_cast<std::size_t>(core::data::ResourceKind::Count)>
+	RESOURCE_NAMES = {"粮", "木", "石", "矿", "灵石", "兽材"};
+
+inline constexpr std::array<std::string_view, static_cast<std::size_t>(core::data::DevFocus::Count)>
+	DEV_FOCUS_NAMES = {"农耕", "工匠", "战技", "巫祝", "拓荒"};
+
+inline constexpr std::array<std::string_view, static_cast<std::size_t>(core::tribe::LaborChannel::Count)>
+	LABOR_CHANNEL_NAMES = {"采集", "生产", "科研", "守卫", "狩猎"};
+
+inline constexpr std::array<std::string_view, static_cast<std::size_t>(core::tribe::GovernorMode::Count)>
+	GOVERNOR_MODE_NAMES = {"直辖", "委任总督"};
+
+inline constexpr std::array<std::string_view, static_cast<std::size_t>(core::tribe::GovernorOrder::Count)>
+	GOVERNOR_ORDER_NAMES = {"均衡发展", "全力产粮", "专注采矿", "全力防守", "经营拓荒"};
+
+inline constexpr std::array<std::string_view, static_cast<std::size_t>(core::data::TechBranch::Count)>
+	TECH_BRANCH_NAMES = {"百工冶炼", "神农百草", "巫祝图腾", "城防开拓"};
+
+inline constexpr std::array<std::string_view, static_cast<std::size_t>(core::data::Era::Count)>
+	ERA_NAMES = {"蒙昧纪", "薪火纪", "戮妖纪", "神话纪"};
+
+inline constexpr std::array<std::string_view, static_cast<std::size_t>(core::data::BeastTier::Count)>
+	BEAST_TIER_NAMES = {"祥兽", "凶兽", "妖王", "太古灾厄"};
+
+inline constexpr std::array<std::string_view, static_cast<std::size_t>(core::data::Domain::Count)>
+	DOMAIN_NAMES = {"沃野平原", "苍莽山林", "天堑大泽", "先天灵脉", "荒原瘴渊"};
+
+inline constexpr std::array<std::string_view, static_cast<std::size_t>(core::data::LootKind::Count)>
+	LOOT_KIND_NAMES = {"骨", "角", "鳞", "羽", "筋", "血", "核"};
+
+inline constexpr std::array<std::string_view, static_cast<std::size_t>(core::data::ItemKind::Count)>
+	ITEM_KIND_NAMES = {"兽材", "草药", "口粮", "药剂", "天材地宝", "战利品", "锻造材料"};
+
+// 有界枚举 → 名字（越界返回空串，不抛不越界）。
+template <typename Enum, std::size_t N>
+[[nodiscard]] std::string_view name_of(const std::array<std::string_view, N> &p_names, Enum p_value) noexcept {
+	const std::size_t index = static_cast<std::size_t>(p_value);
+	return index < p_names.size() ? p_names[index] : std::string_view{};
+}
+
+template <std::size_t N>
+[[nodiscard]] godot::Array to_string_array(const std::array<std::string_view, N> &p_names) {
+	godot::Array result;
+	if (result.resize(static_cast<int64_t>(N)) != 0) {
+		return godot::Array{};
+	}
+	for (std::size_t index = 0; index < N; ++index) {
+		result[static_cast<int64_t>(index)] = bind::to_godot_string(p_names[index]);
+	}
+	return result;
+}
+
+// 数组元素写入失败（引擎侧 OOM）时统一返回空 Dictionary，调用方降级。
+
+[[nodiscard]] godot::Dictionary build_catalogs() {
+	godot::Dictionary result{};
+
+	// --- 建筑（21 座）------------------------------------------------------
+	{
+		constexpr std::size_t count = core::data::BUILDING_DEFS.size();
+		godot::Array buildings;
+		if (buildings.resize(static_cast<int64_t>(count)) != 0) {
+			return godot::Dictionary{};
+		}
+		for (std::size_t index = 0; index < count; ++index) {
+			const core::data::BuildingDef &def = core::data::BUILDING_DEFS[index];
+			godot::Dictionary item{};
+			item["id"] = static_cast<int64_t>(index);
+			item["name"] = bind::to_godot_string(def.name);
+			item["tier"] = static_cast<int64_t>(def.tier);
+			item["cost_grain"] = static_cast<int64_t>(def.cost_grain);
+			item["cost_wood"] = static_cast<int64_t>(def.cost_wood);
+			item["cost_stone"] = static_cast<int64_t>(def.cost_stone);
+			item["cost_ore"] = static_cast<int64_t>(def.cost_ore);
+			item["cost_total"] = static_cast<int64_t>(def.cost_grain) +
+								 static_cast<int64_t>(def.cost_wood) +
+								 static_cast<int64_t>(def.cost_stone) +
+								 static_cast<int64_t>(def.cost_ore);
+			item["build_days"] = static_cast<int64_t>(def.build_days);
+			item["worker_slots"] = static_cast<int64_t>(def.worker_slots);
+			item["housing"] = static_cast<int64_t>(def.housing);
+			item["grain_per_day"] = static_cast<int64_t>(def.grain_per_day);
+			item["wood_per_day"] = static_cast<int64_t>(def.wood_per_day);
+			item["stone_per_day"] = static_cast<int64_t>(def.stone_per_day);
+			item["ore_per_day"] = static_cast<int64_t>(def.ore_per_day);
+			item["spirit_per_day"] = static_cast<int64_t>(def.spirit_per_day);
+			item["prestige_per_day"] = static_cast<int64_t>(def.prestige_per_day);
+			item["territory_bonus"] = static_cast<int64_t>(def.territory_bonus);
+			item["is_core"] = def.is_settlement_core;
+			item["note"] = bind::to_godot_string(def.note);
+			buildings[static_cast<int64_t>(index)] = item;
+		}
+		result["buildings"] = buildings;
+	}
+
+	// --- 科技（18 项）------------------------------------------------------
+	{
+		constexpr std::size_t count = core::data::TECH_DEFS.size();
+		godot::Array techs;
+		if (techs.resize(static_cast<int64_t>(count)) != 0) {
+			return godot::Dictionary{};
+		}
+		for (std::size_t index = 0; index < count; ++index) {
+			const core::data::TechDef &def = core::data::TECH_DEFS[index];
+			godot::Dictionary item{};
+			item["id"] = static_cast<int64_t>(index);
+			item["name"] = bind::to_godot_string(def.name);
+			item["branch"] = static_cast<int64_t>(def.branch);
+			item["branch_name"] = bind::to_godot_string(name_of(TECH_BRANCH_NAMES, def.branch));
+			item["era"] = static_cast<int64_t>(def.era);
+			item["era_name"] = bind::to_godot_string(name_of(ERA_NAMES, def.era));
+			item["cost"] = static_cast<int64_t>(def.cost);
+			item["prereq_mask"] = static_cast<int64_t>(def.prereq_mask);
+			godot::PackedInt32Array prereqs;
+			std::array<int32_t, static_cast<std::size_t>(core::data::Tech::Count)> prereq_ids{};
+			std::size_t prereq_count = 0;
+			for (std::size_t bit = 0; bit < static_cast<std::size_t>(core::data::Tech::Count); ++bit) {
+				if ((def.prereq_mask & core::data::bit_of(bit)) != 0u) {
+					prereq_ids[prereq_count] = static_cast<int32_t>(bit);
+					++prereq_count;
+				}
+			}
+			if (prereq_count > 0 && prepare_packed(prereqs, prereq_count)) {
+				int32_t *data = prereqs.ptrw();
+				for (std::size_t slot = 0; slot < prereq_count; ++slot) {
+					data[slot] = prereq_ids[slot];
+				}
+			}
+			item["prereqs"] = prereqs;
+			item["effect"] = bind::to_godot_string(def.effect);
+			techs[static_cast<int64_t>(index)] = item;
+		}
+		result["techs"] = techs;
+	}
+
+	// --- 异兽（24 种）------------------------------------------------------
+	{
+		constexpr std::size_t count = core::data::SPECIES_DEFS.size();
+		godot::Array species;
+		if (species.resize(static_cast<int64_t>(count)) != 0) {
+			return godot::Dictionary{};
+		}
+		for (std::size_t index = 0; index < count; ++index) {
+			const core::data::SpeciesDef &def = core::data::SPECIES_DEFS[index];
+			godot::Dictionary item{};
+			item["id"] = static_cast<int64_t>(index);
+			item["name"] = bind::to_godot_string(def.name);
+			item["tier"] = static_cast<int64_t>(def.tier);
+			item["tier_name"] = bind::to_godot_string(name_of(BEAST_TIER_NAMES, def.tier));
+			item["body_size"] = static_cast<int64_t>(def.body_size);
+			item["habitat_mask"] = static_cast<int64_t>(def.habitat_mask);
+			item["habitat"] = bind::to_godot_string(def.habitat_text);
+			item["base_str"] = static_cast<int64_t>(def.base_str);
+			item["base_con"] = static_cast<int64_t>(def.base_con);
+			item["base_agi"] = static_cast<int64_t>(def.base_agi);
+			item["base_spi"] = static_cast<int64_t>(def.base_spi);
+			item["max_population"] = static_cast<int64_t>(def.max_population);
+			item["lifespan_years"] = static_cast<int64_t>(def.lifespan_years);
+			item["aggression"] = static_cast<int64_t>(def.aggression);
+			item["evolve_threshold"] = static_cast<int64_t>(def.evolve_threshold);
+			item["primary_loot"] = static_cast<int64_t>(def.primary_loot);
+			item["primary_loot_name"] = bind::to_godot_string(name_of(LOOT_KIND_NAMES, def.primary_loot));
+			item["loot_amount"] = static_cast<int64_t>(def.loot_amount);
+			item["signature"] = bind::to_godot_string(def.signature);
+			item["evolve_note"] = bind::to_godot_string(def.evolve_note);
+			item["loot_note"] = bind::to_godot_string(def.loot_note);
+			godot::PackedInt32Array domains;
+			std::array<int32_t, static_cast<std::size_t>(core::data::Domain::Count)> domain_ids{};
+			std::size_t domain_count = 0;
+			for (std::size_t domain = 0; domain < static_cast<std::size_t>(core::data::Domain::Count); ++domain) {
+				if ((def.habitat_mask & core::data::habitat_bit(static_cast<core::data::Domain>(domain))) != 0u) {
+					domain_ids[domain_count] = static_cast<int32_t>(domain);
+					++domain_count;
+				}
+			}
+			if (domain_count > 0 && prepare_packed(domains, domain_count)) {
+				int32_t *data = domains.ptrw();
+				for (std::size_t slot = 0; slot < domain_count; ++slot) {
+					data[slot] = domain_ids[slot];
+				}
+			}
+			item["domains"] = domains;
+			species[static_cast<int64_t>(index)] = item;
+		}
+		result["species"] = species;
+	}
+
+	// --- 锻造配方（12 条）--------------------------------------------------
+	{
+		constexpr std::size_t count = core::data::FORGE_RECIPES.size();
+		godot::Array recipes;
+		if (recipes.resize(static_cast<int64_t>(count)) != 0) {
+			return godot::Dictionary{};
+		}
+		for (std::size_t index = 0; index < count; ++index) {
+			const core::data::ForgeRecipe &recipe = core::data::FORGE_RECIPES[index];
+			const core::data::ItemDef &output = core::data::item_def(recipe.output);
+			const core::data::BuildingDef &building = core::data::building_def(recipe.required_building);
+			const core::data::TechDef &tech = core::data::tech_def(recipe.required_tech);
+			godot::Dictionary item{};
+			item["id"] = static_cast<int64_t>(index);
+			item["output"] = static_cast<int64_t>(recipe.output);
+			item["output_name"] = bind::to_godot_string(output.name);
+			item["output_kind"] = static_cast<int64_t>(output.kind);
+			item["input_kind"] = static_cast<int64_t>(recipe.input_kind);
+			item["input_kind_name"] = bind::to_godot_string(name_of(ITEM_KIND_NAMES, recipe.input_kind));
+			item["input_amount"] = static_cast<int64_t>(recipe.input_amount);
+			item["extra_input_kind"] = static_cast<int64_t>(recipe.extra_input_kind);
+			item["extra_input_kind_name"] = bind::to_godot_string(name_of(ITEM_KIND_NAMES, recipe.extra_input_kind));
+			item["extra_amount"] = static_cast<int64_t>(recipe.extra_amount);
+			item["required_building"] = static_cast<int64_t>(recipe.required_building);
+			item["required_building_name"] = bind::to_godot_string(building.name);
+			item["labor_days"] = static_cast<int64_t>(recipe.labor_days);
+			item["required_tech"] = static_cast<int64_t>(recipe.required_tech);
+			item["required_tech_name"] = bind::to_godot_string(tech.name);
+			recipes[static_cast<int64_t>(index)] = item;
+		}
+		result["forge_recipes"] = recipes;
+	}
+
+	// --- 兽纹（10 条）------------------------------------------------------
+	{
+		constexpr std::size_t count = core::data::BEAST_PATTERNS.size();
+		godot::Array patterns;
+		if (patterns.resize(static_cast<int64_t>(count)) != 0) {
+			return godot::Dictionary{};
+		}
+		for (std::size_t index = 0; index < count; ++index) {
+			const core::data::BeastPattern &pattern = core::data::BEAST_PATTERNS[index];
+			godot::Dictionary item{};
+			item["id"] = static_cast<int64_t>(index);
+			item["species"] = static_cast<int64_t>(pattern.species);
+			item["species_name"] = bind::to_godot_string(core::data::species_def(pattern.species).name);
+			item["granted_skill"] = static_cast<int64_t>(pattern.granted_skill);
+			item["required_tier"] = static_cast<int64_t>(pattern.required_tier);
+			patterns[static_cast<int64_t>(index)] = item;
+		}
+		result["beast_patterns"] = patterns;
+	}
+
+	// --- 纯名字表（下标 = 枚举值）------------------------------------------
+	result["resources"] = to_string_array(RESOURCE_NAMES);
+	result["foci"] = to_string_array(DEV_FOCUS_NAMES);
+	result["labor_channels"] = to_string_array(LABOR_CHANNEL_NAMES);
+	result["governor_modes"] = to_string_array(GOVERNOR_MODE_NAMES);
+	result["governor_orders"] = to_string_array(GOVERNOR_ORDER_NAMES);
+	result["tech_branches"] = to_string_array(TECH_BRANCH_NAMES);
+	result["eras"] = to_string_array(ERA_NAMES);
+	result["beast_tiers"] = to_string_array(BEAST_TIER_NAMES);
+	result["domains"] = to_string_array(DOMAIN_NAMES);
+	result["loot_kinds"] = to_string_array(LOOT_KIND_NAMES);
+	result["item_kinds"] = to_string_array(ITEM_KIND_NAMES);
+	result["data_version"] = static_cast<int64_t>(core::data::DATA_VERSION);
+	return result;
+}
+
 
 } // namespace
 
@@ -545,6 +813,202 @@ godot::Dictionary DahuangWorld::snapshot() const {
 	});
 }
 
+// ---------------------------------------------------------------------------
+// P4.3 只读目录 / 聚落详情（面板数据源）
+// ---------------------------------------------------------------------------
+
+godot::Dictionary DahuangWorld::catalogs() const {
+	clear_error();
+	return guarded(godot::Dictionary{}, []() -> godot::Dictionary { return build_catalogs(); });
+}
+
+godot::Dictionary DahuangWorld::settlement_detail(int64_t p_settlement_id) const {
+	clear_error();
+	return guarded(godot::Dictionary{}, [&]() -> godot::Dictionary {
+		godot::Dictionary result{};
+		if (!m_world) {
+			set_error(bind::to_godot_string("settlement_detail: world not created"));
+			return result;
+		}
+		if (p_settlement_id <= 0 || p_settlement_id > 0xFFFFFFFFll) {
+			set_error(bind::to_godot_string("settlement_detail: settlement id must be a positive u32"));
+			return result;
+		}
+		const core::SettlementId target = core::SettlementId::from(static_cast<uint32_t>(p_settlement_id));
+		const core::sim::WorldSim &world = *m_world;
+		const core::tribe::Settlement *settlement = nullptr;
+		for (const core::tribe::Settlement &candidate : world.settlements()) {
+			if (candidate.id == target) {
+				settlement = &candidate;
+				break;
+			}
+		}
+		if (settlement == nullptr) {
+			set_error(bind::to_godot_string("settlement_detail: settlement not found"));
+			return result;
+		}
+
+		result["id"] = static_cast<int64_t>(settlement->id.raw());
+		result["owner"] = static_cast<int64_t>(settlement->owner.raw());
+		result["center_x"] = static_cast<int64_t>(settlement->center.x);
+		result["center_y"] = static_cast<int64_t>(settlement->center.y);
+		result["territory_radius"] = static_cast<int64_t>(settlement->territory_radius);
+		result["population"] = static_cast<int64_t>(settlement->population);
+		result["is_capital"] = settlement->is_capital;
+		result["mode"] = static_cast<int64_t>(settlement->mode);
+		result["mode_name"] = bind::to_godot_string(name_of(GOVERNOR_MODE_NAMES, settlement->mode));
+		result["order"] = static_cast<int64_t>(settlement->governor_order);
+		result["order_name"] = bind::to_godot_string(name_of(GOVERNOR_ORDER_NAMES, settlement->governor_order));
+		result["settlement_prestige"] = static_cast<double>(settlement->prestige);
+		result["crowd_blight"] = static_cast<double>(settlement->crowd_blight);
+
+		// --- 库存（6 类战略资源）---
+		godot::PackedInt32Array stock;
+		if (!prepare_packed(stock, static_cast<std::size_t>(core::data::ResourceKind::Count))) {
+			set_error(bind::to_godot_string("settlement_detail: failed to allocate stock"));
+			return godot::Dictionary{};
+		}
+		{
+			int32_t *stock_data = stock.ptrw();
+			for (std::size_t index = 0; index < static_cast<std::size_t>(core::data::ResourceKind::Count); ++index) {
+				stock_data[index] = settlement->stock.amounts[index];
+			}
+		}
+		result["stock"] = stock;
+
+		// --- 劳力配比（5 通道权重原值；UI 自行归一化显示百分比）---
+		godot::PackedInt32Array labor;
+		if (!prepare_packed(labor, core::tribe::LABOR_CHANNEL_COUNT)) {
+			set_error(bind::to_godot_string("settlement_detail: failed to allocate labor"));
+			return godot::Dictionary{};
+		}
+		{
+			int32_t *labor_data = labor.ptrw();
+			for (std::size_t index = 0; index < core::tribe::LABOR_CHANNEL_COUNT; ++index) {
+				labor_data[index] = static_cast<int32_t>(settlement->labor.weights[index]);
+			}
+		}
+		result["labor"] = labor;
+
+		// --- 建造队列（含每条工日进度与总工期）---
+		godot::Array build_queue;
+		const int64_t queue_size = static_cast<int64_t>(settlement->build_queue.size());
+		if (build_queue.resize(queue_size) != 0) {
+			set_error(bind::to_godot_string("settlement_detail: failed to allocate build_queue"));
+			return godot::Dictionary{};
+		}
+		for (int64_t index = 0; index < queue_size; ++index) {
+			const core::tribe::BuildOrder &order =
+				settlement->build_queue[static_cast<std::size_t>(index)];
+			const core::data::Building building = order.building;
+			const std::size_t building_index = static_cast<std::size_t>(building);
+			const bool building_valid = building_index < core::data::BUILDING_DEFS.size();
+			const uint16_t build_days =
+				building_valid ? core::data::BUILDING_DEFS[building_index].build_days : uint16_t{0};
+			godot::Dictionary item{};
+			item["building"] = static_cast<int64_t>(building);
+			item["building_name"] = building_valid
+										 ? bind::to_godot_string(core::data::BUILDING_DEFS[building_index].name)
+										 : godot::String();
+			item["work_days_done"] = static_cast<int64_t>(order.work_days_done);
+			item["build_days"] = static_cast<int64_t>(build_days);
+			const int64_t progress_per_mille =
+				build_days == 0
+					? 0
+					: static_cast<int64_t>(order.work_days_done) * 1000 / static_cast<int64_t>(build_days);
+			item["progress_per_mille"] = progress_per_mille > 1000 ? 1000 : progress_per_mille;
+			item["completed"] = order.completed;
+			build_queue[index] = item;
+		}
+		result["build_queue"] = build_queue;
+
+		// --- 已建成/已摆放建筑：扁平 Building 值 + 交错 [id,x,y,building] ---
+		{
+			std::vector<int32_t> improvement_kinds;
+			improvement_kinds.reserve(settlement->improvements.size());
+			std::vector<int32_t> improvement_tiles;
+			improvement_tiles.reserve(settlement->improvements.size() * 4u);
+			for (const core::tribe::TileImprovement &improvement : settlement->improvements) {
+				improvement_kinds.push_back(static_cast<int32_t>(improvement.kind));
+				improvement_tiles.push_back(static_cast<int32_t>(improvement.id.raw()));
+				improvement_tiles.push_back(improvement.pos.x);
+				improvement_tiles.push_back(improvement.pos.y);
+				improvement_tiles.push_back(static_cast<int32_t>(improvement.kind));
+			}
+			result["improvements"] = pack_int32(improvement_kinds);
+			result["improvement_tiles"] = pack_int32(improvement_tiles);
+		}
+
+		// --- 岗位指派：交错 [human_id, channel] ---
+		{
+			std::vector<int32_t> jobs;
+			jobs.reserve(settlement->jobs.size() * 2u);
+			for (const core::tribe::JobAssignment &job : settlement->jobs) {
+				jobs.push_back(static_cast<int32_t>(job.human.raw()));
+				jobs.push_back(static_cast<int32_t>(job.channel));
+			}
+			result["jobs"] = pack_int32(jobs);
+			result["job_count"] = static_cast<int64_t>(settlement->jobs.size());
+		}
+
+		// --- 领土格：由 center + territory_radius 推导（Chebyshev，裁剪到地图内）---
+		{
+			const int32_t width = static_cast<int32_t>(world.map().width());
+			const int32_t height = static_cast<int32_t>(world.map().height());
+			const int32_t radius = static_cast<int32_t>(settlement->territory_radius);
+			const int32_t min_x = std::max<int32_t>(0, settlement->center.x - radius);
+			const int32_t max_x = std::min<int32_t>(width - 1, settlement->center.x + radius);
+			const int32_t min_y = std::max<int32_t>(0, settlement->center.y - radius);
+			const int32_t max_y = std::min<int32_t>(height - 1, settlement->center.y + radius);
+			std::vector<int32_t> tiles;
+			for (int32_t y = min_y; y <= max_y; ++y) {
+				for (int32_t x = min_x; x <= max_x; ++x) {
+					tiles.push_back(x);
+					tiles.push_back(y);
+				}
+			}
+			result["territory_tiles"] = pack_int32(tiles);
+			result["territory_tile_count"] = static_cast<int64_t>(tiles.size() / 2u);
+		}
+
+		// --- 所属部落的研究状态（科技树面板：在研高亮 / 进度 / 时代）---
+		{
+			const core::tribe::Tribe *owner = nullptr;
+			for (const core::tribe::Tribe &tribe : world.tribes()) {
+				if (tribe.id == settlement->owner) {
+					owner = &tribe;
+					break;
+				}
+			}
+			int64_t researching = static_cast<int64_t>(core::data::Tech::Count);
+			int64_t research_cost = 0;
+			int64_t research_progress = 0;
+			if (owner != nullptr) {
+				result["focus"] = static_cast<int64_t>(owner->focus);
+				result["focus_name"] = bind::to_godot_string(name_of(DEV_FOCUS_NAMES, owner->focus));
+				result["tech_mask_lo"] = static_cast<int64_t>(std::bit_cast<int32_t>(
+					static_cast<uint32_t>(owner->tech_mask & 0xFFFFFFFFu)));
+				result["tech_mask_hi"] = static_cast<int64_t>(std::bit_cast<int32_t>(
+					static_cast<uint32_t>(owner->tech_mask >> 32)));
+				result["prestige"] = static_cast<double>(owner->prestige);
+				result["fate_points"] = static_cast<int64_t>(owner->fate_points);
+				result["is_player"] = owner->is_player;
+				if (static_cast<std::size_t>(owner->researching) <
+					static_cast<std::size_t>(core::data::Tech::Count)) {
+					researching = static_cast<int64_t>(owner->researching);
+					research_cost = static_cast<int64_t>(
+						core::tribe::research_cost(*owner, owner->researching));
+					research_progress = static_cast<int64_t>(owner->research_progress);
+				}
+			}
+			result["researching"] = researching;
+			result["research_cost"] = research_cost;
+			result["research_progress"] = research_progress;
+		}
+		return result;
+	});
+}
+
 godot::Array DahuangWorld::events() const {
 	clear_error();
 	return guarded(godot::Array{}, [&]() -> godot::Array {
@@ -878,6 +1342,14 @@ void DahuangWorld::_bind_methods() {
 	godot::ClassDB::bind_method(
 		godot::D_METHOD("submit_command", "kind", "params"),
 		&DahuangWorld::submit_command
+	);
+	godot::ClassDB::bind_method(
+		godot::D_METHOD("catalogs"),
+		&DahuangWorld::catalogs
+	);
+	godot::ClassDB::bind_method(
+		godot::D_METHOD("settlement_detail", "settlement_id"),
+		&DahuangWorld::settlement_detail
 	);
 	godot::ClassDB::bind_static_method(
 		"DahuangWorld",

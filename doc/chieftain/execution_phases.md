@@ -586,6 +586,7 @@ P0.1 → P0.2 → P0.3
 | P2.8 | ✅ 完成 | `p2.8-gate` | 2026-12-01 | battle_hook 702 行 + 12 单测；`--tactics` 下 A1 100%/A2 PASS/A4 PASS；默认路径 A7 0.196 ms/tick 不退化；257 单测全绿 |
 | P3.2 | ✅ 完成 | `p3.2-gate` | 2026-12-01 | battle_bridge 1918 行；`DahuangBattle` 手动指挥 30 回合打完（MANUAL_BATTLE_OK）、自动战斗/确定性/技能预览全过；dll 797 KiB |`n| P4.1 | ✅ 完成 | `p4.1-gate` | 2026-12-01 | menu/world_shell 场景 + 控制器 1217 行；5 域×4 规模开门冒烟 377 断言；气运账本与核心一致；真实切场景 OK || P4.0 | ✅ 完成 | `p4.0-gate` | 2026-12-01 | 素材管线 995 行 + 36 条 manifest（19 真实/17 占位）；幂等/--check/缺素材降级全过；GDScript 清单 + 占位纹理 || P3.1 | ✅ 完成 | `p3.1-gate` | 2026-12-01 | bind 模块 1047 行；DahuangWorld GDExtension 调试/发布 dll 583/550 KiB；headless 冒烟 	ick=30 humans=41；native 构建不受影响 |
 | P4.2 | ✅ 完成 | `p4.2-gate` | 2026-12-01 | map_renderer 739 行 + 相机/水墨 shader/迷雾；地块单纹理 + MultiMesh 实体 + 领土多边形；refresh 7.8 ms、**FPS 115**、2500 实体无掉帧；截图 3 张 |
+| P4.3 | ✅ 完成 | `p4.3-gate` | 2026-12-01 | 5 面板 2541 行 GDScript + bind 只增 catalogs()/settlement_detail()；5 条真实指令 0 回执、建造队列可取消；截图 5 张；Q38 锻造指令缺口 |
 | P3.3 | ✅ 完成 | `p3.3-gate` | 2026-12-01 | headless_smoke 266 行（365 天/hash 变化/气运消费/战棋/泄漏）；test-headless.bat 重新启用 4 个 smoke + 泄漏闸门；build-all 默认构建 gdext；gate -Full 14/14 |
 | P2.7 | ✅ 完成 | `p2.7-gate` | 2026-12-01 | forge_defs 12 配方 + 10 兽纹 + 24 尤里卡映射；loot_flow 443 行 + 14 单测；首杀 1500‰ / 部位过滤 / Q15 单槽位 || P2.4–P2.8 | 待开始 | — | — | |
 | P3.1–P3.3 | 待开始 | — | — | |
