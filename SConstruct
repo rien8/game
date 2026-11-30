@@ -1,4 +1,19 @@
 #!/usr/bin/env python
+"""SCons build entry for sandbox-sim.
+
+Targets
+-------
+  core_lib      static library, all CORE_MODULES sources (no Godot headers)
+  sim_cli       native balancing/validation CLI  -> build/bin/sim_cli[_dbg].exe
+  unit_tests    native unit tests               -> build/bin/unit_tests[_dbg].exe
+  gdext         GDExtension shared library      -> game/bin/libdahuang.windows.<target>.x86_64.dll
+                (disabled by default until Phase 3; requires core/src/bind)
+
+Usage
+-----
+  python -m SCons target=template_release -j8
+  python -m SCons target=template_debug gdext=no -j8
+"""
 import os
 import sys
 
@@ -6,40 +21,35 @@ EnsureSConsVersion(4, 0)
 EnsurePythonVersion(3, 8)
 
 target = ARGUMENTS.get("target", "template_debug")
-build_gdext = ARGUMENTS.get("gdext", "yes").lower() in ("1", "true", "yes")
+build_gdext = ARGUMENTS.get("gdext", "no").lower() in ("1", "true", "yes")
 build_cli = ARGUMENTS.get("cli", "yes").lower() in ("1", "true", "yes")
 
-# ---------------------------------------------------------------------------
-# 1. 检测 godot-cpp 预编译静态库，若存在则跳过 godot-cpp 全量重编
-# ---------------------------------------------------------------------------
-prebuilt_lib = os.path.join(
-	"godot-cpp",
-	"bin",
-	f"libgodot-cpp.windows.{target}.x86_64.lib",
-)
-has_prebuilt_godot_cpp = os.path.isfile(prebuilt_lib)
-
-if build_gdext:
-	if has_prebuilt_godot_cpp:
-		ARGUMENTS["build_library"] = "no"
-	godot_env = SConscript("godot-cpp/SConstruct")
-	ext_env = godot_env.Clone()
-else:
-	ext_env = Environment(tools=["default"])
+is_release = target == "template_release"
+variant_suffix = "" if is_release else "_dbg"
 
 # ---------------------------------------------------------------------------
-# 2. 克隆环境并按 AGENT.md §1.1 升级至 C++23（保留 _HAS_EXCEPTIONS=0 与 ABI 一致）
+# Once a module is added here it MUST live in core/include/<module>/ +
+# core/src/<module>/ and must not include Godot headers.
 # ---------------------------------------------------------------------------
-def configure_cpp23(env, is_release):
+CORE_MODULES = [
+	"map",  # transitional: becomes "world" in P0.4
+]
+
+
+def configure_cpp23(env, release):
+	"""Clone-safe C++23 flags per AGENT.md §1.1."""
 	cxxflags = list(env.get("CXXFLAGS", []))
-	cxxflags = [f for f in cxxflags if f not in ("/std:c++17", "-std=c++17", "/std:c++20", "-std=c++20")]
+	cxxflags = [
+		f for f in cxxflags
+		if f not in ("/std:c++17", "-std=c++17", "/std:c++20", "-std=c++20", "/std:c++20")
+	]
 	if env.get("is_msvc", False) or sys.platform == "win32":
 		cxxflags += ["/std:c++latest", "/Zc:__cplusplus", "/permissive-", "/utf-8", "/W4"]
 		if "/EHsc" in cxxflags:
 			cxxflags.remove("/EHsc")
 		env.Replace(CXXFLAGS=cxxflags)
-		env.AppendUnique(CPPDEFINES=[("_HAS_EXCEPTIONS", 0)])
-		if is_release:
+		env.AppendUnique(CPPDEFINES=[("_HAS_EXCEPTIONS", 0), ("_CRT_SECURE_NO_WARNINGS", 1)])
+		if release:
 			env.AppendUnique(CCFLAGS=["/O2"])
 		else:
 			env.AppendUnique(CCFLAGS=["/Od", "/Z7"])
@@ -47,51 +57,90 @@ def configure_cpp23(env, is_release):
 		cxxflags += ["-std=c++23", "-fno-exceptions", "-Wall", "-Wextra"]
 		env.Replace(CXXFLAGS=cxxflags)
 
-is_release = (target == "template_release")
 
-# 纯 C++23 模拟核环境（用于原生 CLI，严禁引入 godot-cpp 头）
+# ---------------------------------------------------------------------------
+# 1. Pure C++23 environment (native CLI + unit tests, no godot-cpp)
+# ---------------------------------------------------------------------------
 sim_env = Environment(tools=["default"])
 if sys.platform == "win32":
 	sim_env["is_msvc"] = True
 configure_cpp23(sim_env, is_release)
 sim_env.AppendUnique(CPPPATH=[Dir("core/include")])
 
-def compile_module(env, module_name, tag, shared=False):
-	sources = env.Glob(f"core/src/{module_name}/*.cpp")
+
+def module_objects(env, tag, shared=False):
+	"""Compile every .cpp of every CORE_MODULE into per-target object dirs."""
 	objs = []
-	for src in sources:
-		obj_target = f"#/build/obj/{module_name}_{tag}/{src.name.replace('.cpp', '')}"
-		if shared:
-			objs.append(env.SharedObject(target=obj_target, source=src))
-		else:
-			objs.append(env.Object(target=obj_target, source=src))
+	for module in CORE_MODULES:
+		sources = env.Glob(f"core/src/{module}/*.cpp")
+		if not sources:
+			print(f"[SConstruct] WARNING: module '{module}' has no sources under core/src/{module}/")
+		for src in sources:
+			obj_target = f"#/build/obj/{module}_{tag}/{src.name[:-4]}"
+			if shared:
+				objs.append(env.SharedObject(target=obj_target, source=src))
+			else:
+				objs.append(env.Object(target=obj_target, source=src))
 	return objs
 
-sandbox_objs = compile_module(sim_env, "sandbox", "cli_" + target, shared=False)
-map_objs = compile_module(sim_env, "map", "cli_" + target, shared=False)
+
+print(f"[SConstruct] target={target} gdext={'yes' if build_gdext else 'no'} modules={','.join(CORE_MODULES)}")
+
+core_lib = sim_env.StaticLibrary(
+	target=f"#/build/lib/core_lib_{target}",
+	source=module_objects(sim_env, target),
+)
+Default(core_lib)
 
 # ---------------------------------------------------------------------------
-# 3. 原生 CLI 生态验证程序 (build/bin/sim_cli.exe)
+# 2. Native unit tests -> build/bin/unit_tests[_dbg].exe
+# ---------------------------------------------------------------------------
+unit_obj = sim_env.Object(
+	target=f"#/build/obj/unit_tests_{target}/test_main",
+	source=File("tests/unit/test_main.cpp"),
+)
+unit_tests = sim_env.Program(
+	target=f"#/build/bin/unit_tests{variant_suffix}",
+	source=[unit_obj, core_lib],
+)
+Default(unit_tests)
+
+# ---------------------------------------------------------------------------
+# 3. Native CLI -> build/bin/sim_cli[_dbg].exe
 # ---------------------------------------------------------------------------
 if build_cli:
-	cli_obj = sim_env.Object(target="#/build/obj/sim_cli_" + target + "/main", source=File("tests/sim_cli/main.cpp"))
-	cli_exe = sim_env.Program(target="#/build/bin/sim_cli", source=[cli_obj, sandbox_objs, map_objs])
-	Default(cli_exe)
+	cli_obj = sim_env.Object(
+		target=f"#/build/obj/sim_cli_{target}/main",
+		source=File("tests/sim_cli/main.cpp"),
+	)
+	sim_cli = sim_env.Program(
+		target=f"#/build/bin/sim_cli{variant_suffix}",
+		source=[cli_obj, core_lib],
+	)
+	Default(sim_cli)
 
 # ---------------------------------------------------------------------------
-# 4. GDExtension 动态库 (game/bin/libdahuang.windows.<target>.x86_64.dll)
+# 4. GDExtension shared library (Phase 3+, disabled by default)
 # ---------------------------------------------------------------------------
-if build_gdext and os.path.isdir("core/src/bind"):
-	configure_cpp23(ext_env, is_release)
-	ext_env.AppendUnique(CPPPATH=[Dir("core/include")])
-
-	# 用与 godot-cpp 相同 CRT/编译选项构建 sandbox 与 map 静态对象供 DLL 链接
-	core_ext_env = ext_env.Clone()
-	sandbox_ext_objs = compile_module(core_ext_env, "sandbox", "ext_" + target, shared=True)
-	map_ext_objs = compile_module(core_ext_env, "map", "ext_" + target, shared=True)
-	bind_objs = compile_module(ext_env, "bind", target, shared=True)
-	if bind_objs:
+if build_gdext:
+	if not os.path.isdir("core/src/bind"):
+		print("[SConstruct] bind module absent -> GDExtension target skipped (expected until P3.1)")
+	else:
+		prebuilt_lib = os.path.join(
+			"godot-cpp", "bin", f"libgodot-cpp.windows.{target}.x86_64.lib"
+		)
+		if os.path.isfile(prebuilt_lib):
+			ARGUMENTS["build_library"] = "no"
+		godot_env = SConscript("godot-cpp/SConstruct")
+		ext_env = godot_env.Clone()
+		configure_cpp23(ext_env, is_release)
+		ext_env.AppendUnique(CPPPATH=[Dir("core/include")])
+		core_ext_objs = module_objects(ext_env, "ext_" + target, shared=True)
+		bind_objs = module_objects(ext_env, target, shared=True)
 		dll_name = f"game/bin/libdahuang.windows.{target}.x86_64.dll"
-		gdext_lib = ext_env.SharedLibrary(target=File(dll_name), source=[bind_objs, sandbox_ext_objs, map_ext_objs])
+		gdext_lib = ext_env.SharedLibrary(
+			target=File(dll_name),
+			source=[bind_objs, core_ext_objs],
+		)
 		ext_env.NoCache(gdext_lib)
 		Default(gdext_lib)
