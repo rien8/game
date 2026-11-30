@@ -24,3 +24,7 @@
 | Q17 | A5 建筑哈希比对口径：跨整 tick 会因 prestige/stock 变化而变 | 明确为**只在落雷结算函数前后比对**（不跨 tick），P1.5 测试按此写，P1.9 全量复跑同口径 | P1.5/P1.9 | P1.5 出口 |
 | Q18 | "守卫降低兽袭损失"归属未定：tribe 只统计守卫人数，兽袭在 agent/heaven 侧 | 归 P1.7 sim 层统一结算：兽袭损失 ×（1000−守卫权重×k） | P1.7 | P1.7 出口前 |
 | Q19 | `SettlementContext` 无 Tribe 参数 → DevFocus 的采集/生产/狩猎通道加成无法在 tribe 内生效 | P1.7 sim 层把 focus 加成折进 `SettlementContext.yield_mul`（近似）；精确 per-channel 需 amend `settlement.h` | P1.7 | P1.7 出口前 |
+| Q20 | 先遣队默认口粮 20 天 → 最多 19 个移动日，大地图上会硬限制 A2（5 年分聚落比例）；且行军"路径不通"没有错误通道，只会原地等待到饿死 | P1.9 调 `VanguardRules.default_supplies` 与地图尺度对齐（或加中途补给事件）；Form 指令由 sim 层做可达性预检 | P1.9（A2） | P1.9 首轮矩阵前 |
+| Q21 | `settle_vanguard` 新聚落库存清零 + 初始建筑包无粮产 → 3 人新聚落当天即经济死锁；`PostRoads` 是 T3 科技早期无法调拨 | 二选一：保留 SmallClanBrief 的 90 粮，或把剩余 `supplies_days × member_count` 折算成起始粮；P1.7 sim 层先按后者（按剩余口粮折粮），P1.9 再定 | P1.7/P1.9 | P1.7 出口前 |
+| Q22 | `form_vanguard` 没有 `VanguardRules` 参数，P1.9 CLI 无法覆盖组建门槛/造价 | P1.9 前给 `vanguard.h` 增加带 rules 的重载（只增不改） | P1.9 | P1.9 开工前 |
+| Q23 | `settle_vanguard(Tribe const&)` 无法回写 `tribe.settlements` | 由 P1.7 sim 层拿返回 id 后 append（已按此分工实现） | P1.7 | 已定 |

@@ -1,0 +1,60 @@
+#pragma once
+
+// 开局参数 (plan §0 Q8 / design doc 第三章):
+// 域（可随机，+25 气运）、规模 4 档、档内人口滑块、难度、天命气运消费、seed.
+
+#include "base/error.h"
+#include "data/defs_common.h"
+#include "data/difficulty_defs.h"
+#include "data/domain_defs.h"
+#include "data/scale_defs.h"
+
+#include <array>
+#include <cstdint>
+
+namespace core::sim {
+
+inline constexpr uint8_t MAX_FATE_SPENDS = 4;
+
+struct FateSpend {
+	core::data::FatePurchase category{core::data::FatePurchase::ChiefTrait};
+	uint8_t option_index{0}; // FATE_OPTION_DEFS 下标
+};
+
+struct StartConfig {
+	uint64_t seed{0};
+	uint32_t width{192};
+	uint32_t height{192};
+
+	core::data::Domain domain{core::data::Domain::FertilePlains};
+	bool random_domain{false}; // 随机域额外 +25 气运
+
+	core::data::Scale scale{core::data::Scale::SmallClan};
+	uint16_t population{12}; // 必须落在 scale 的 pop_min..pop_max 内
+
+	core::data::Difficulty difficulty{core::data::Difficulty::Standard};
+
+	std::array<FateSpend, MAX_FATE_SPENDS> fate_spends{};
+	uint8_t fate_spend_count{0};
+};
+
+struct StartConfigValidation {
+	bool valid{false};
+	core::Error error{core::Error::None};
+	int16_t fate_granted{0};
+	int16_t fate_spent{0};
+	int16_t fate_remaining{0};
+	core::data::Domain resolved_domain{core::data::Domain::FertilePlains};
+};
+
+// 校验并计算气运收支：默认 100 + 随机域 25 + 火种返还 40 - 规模花费 - 消费项。
+[[nodiscard]] StartConfigValidation validate_start_config(const StartConfig& config) noexcept;
+
+// 便捷构造：按规模档位给出合法默认人口。
+[[nodiscard]] StartConfig make_start_config(
+	core::data::Domain domain,
+	core::data::Scale scale,
+	uint64_t seed
+) noexcept;
+
+} // namespace core::sim
