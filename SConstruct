@@ -95,13 +95,17 @@ Default(core_lib)
 # ---------------------------------------------------------------------------
 # 2. Native unit tests -> build/bin/unit_tests[_dbg].exe
 # ---------------------------------------------------------------------------
-unit_obj = sim_env.Object(
-	target=f"#/build/obj/unit_tests_{target}/test_main",
-	source=File("tests/unit/test_main.cpp"),
-)
+unit_sources = sorted(sim_env.Glob("tests/unit/*.cpp"), key=lambda node: str(node))
+unit_objs = [
+	sim_env.Object(
+		target=f"#/build/obj/unit_tests_{target}/{os.path.splitext(os.path.basename(str(src)))[0]}",
+		source=src,
+	)
+	for src in unit_sources
+]
 unit_tests = sim_env.Program(
 	target=f"#/build/bin/unit_tests{variant_suffix}",
-	source=[unit_obj, core_lib],
+	source=[*unit_objs, core_lib],
 )
 Default(unit_tests)
 
