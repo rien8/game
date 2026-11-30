@@ -554,11 +554,21 @@ bool DahuangBattle::create(int64_t p_seed, int64_t p_kind, int64_t p_size, int64
 		}
 		setup.player_count = player_count;
 
-		const EnemyLineup enemies = pick_domain_enemies(domain, seed);
-		for (uint8_t index = 0; index < DEFAULT_ENEMY_COUNT; ++index) {
-			setup.enemies[index] = make_beast_fighter(enemies.species[index], 0, Team::Enemy);
+		const EnemyLineup default_enemies = pick_domain_enemies(domain, seed);
+		// P4.6：configure_enemies() 可覆盖敌方阵容（妖王围猎）；空配置走默认 3 只。
+		std::vector<data::Species> enemy_species;
+		if (!m_enemy_species.empty()) {
+			enemy_species.reserve(m_enemy_species.size());
+			for (const int32_t species_code : m_enemy_species) {
+				enemy_species.push_back(static_cast<data::Species>(species_code));
+			}
+		} else {
+			enemy_species.assign(default_enemies.species.begin(), default_enemies.species.end());
 		}
-		setup.enemy_count = DEFAULT_ENEMY_COUNT;
+		for (std::size_t index = 0; index < enemy_species.size(); ++index) {
+			setup.enemies[index] = make_beast_fighter(enemy_species[index], 0, Team::Enemy);
+		}
+		setup.enemy_count = static_cast<uint8_t>(enemy_species.size());
 
 		std::expected<tactics::HuntBattle, core::Error> assembled =
 			tactics::build_hunt_battle(setup);
@@ -609,9 +619,9 @@ bool DahuangBattle::create(int64_t p_seed, int64_t p_kind, int64_t p_size, int64
 		}
 		for (uint8_t index = 0; index < battle.enemy_count; ++index) {
 			UnitMeta meta{};
-			meta.species = static_cast<int32_t>(enemies.species[index]);
+			meta.species = static_cast<int32_t>(enemy_species[index]);
 			meta.human = false;
-			meta.is_boss = species_is_boss(enemies.species[index]);
+			meta.is_boss = species_is_boss(enemy_species[index]);
 			m_meta.push_back(meta);
 		}
 		if (m_meta.size() != static_cast<std::size_t>(battle.unit_count)) {
@@ -667,6 +677,37 @@ bool DahuangBattle::configure_party(
 	});
 }
 
+bool DahuangBattle::configure_enemies(godot::PackedInt32Array p_species_ids) {
+	clear_error();
+	return guarded(false, [&]() -> bool {
+		const int64_t count = p_species_ids.size();
+		if (count == 0) {
+			// 空数组 = 恢复默认 3 只同域一阶异兽（只影响下一次 create）。
+			m_enemy_species.clear();
+			return true;
+		}
+		if (count > static_cast<int64_t>(tactics::HUNT_ENEMY_CAPACITY)) {
+			set_error(godot::String::utf8(
+				"configure_enemies: species array size must be 0 (default) or 1..8"
+			));
+			return false;
+		}
+		std::vector<int32_t> species;
+		species.reserve(static_cast<std::size_t>(count));
+		for (int64_t index = 0; index < count; ++index) {
+			// 每个元素 = Species 枚举值（0..23，见 data/species_defs.h）。
+			const int32_t code = p_species_ids[index];
+			if (code < 0 || code >= static_cast<int32_t>(data::Species::Count)) {
+				set_error(godot::String::utf8("configure_enemies: species entry must be 0..23"));
+				return false;
+			}
+			species.push_back(code);
+		}
+		m_enemy_species = std::move(species);
+		return true;
+	});
+}
+
 // ---------------------------------------------------------------------------
 // 只读查询
 // ---------------------------------------------------------------------------
@@ -689,6 +730,25 @@ int64_t DahuangBattle::unit_count() const {
 	clear_error();
 	return guarded<int64_t>(0, [&]() -> int64_t {
 		return m_sim ? static_cast<int64_t>(m_sim->units().size()) : 0;
+	});
+}
+
+int64_t DahuangBattle::enemy_count() const {
+	clear_error();
+	return guarded<int64_t>(0, [&]() -> int64_t {
+		if (m_sim) {
+			// 建场后以实际战场为准（默认阵容 / configure_enemies 的最终裁决值）。
+			int64_t total = 0;
+			for (const BattleUnit &unit : m_sim->units()) {
+				if (unit.team == Team::Enemy) {
+					++total;
+				}
+			}
+			return total;
+		}
+		return m_enemy_species.empty()
+				   ? static_cast<int64_t>(DEFAULT_ENEMY_COUNT)
+				   : static_cast<int64_t>(m_enemy_species.size());
 	});
 }
 
@@ -1636,10 +1696,15 @@ void DahuangBattle::_bind_methods() {
 		godot::D_METHOD("configure_party", "player_count", "species_or_zero"),
 		&DahuangBattle::configure_party
 	);
+	godot::ClassDB::bind_method(
+		godot::D_METHOD("configure_enemies", "species_ids"),
+		&DahuangBattle::configure_enemies
+	);
 
 	godot::ClassDB::bind_method(godot::D_METHOD("width"), &DahuangBattle::width);
 	godot::ClassDB::bind_method(godot::D_METHOD("height"), &DahuangBattle::height);
 	godot::ClassDB::bind_method(godot::D_METHOD("unit_count"), &DahuangBattle::unit_count);
+	godot::ClassDB::bind_method(godot::D_METHOD("enemy_count"), &DahuangBattle::enemy_count);
 	godot::ClassDB::bind_method(godot::D_METHOD("unit_info", "index"), &DahuangBattle::unit_info);
 	godot::ClassDB::bind_method(
 		godot::D_METHOD("tile_info", "x", "y"),

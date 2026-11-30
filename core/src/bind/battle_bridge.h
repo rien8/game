@@ -83,10 +83,23 @@ public:
 	// 失败返回 false + last_error()；成功后写回 m_party 配置，可反复调整。
 	bool configure_party(int64_t p_player_count, godot::PackedInt32Array p_species_or_zero);
 
+	// P4.6：自定义敌方阵容（在 create 之前调用；只影响下一次 create）。
+	//   species_ids: 每个元素 = data::Species 枚举值（0..23，越界拒绝）；
+	//                长度 1..HUNT_ENEMY_CAPACITY(8)；空数组 = 保持默认
+	//                「该域 fauna 表中 BeastTier <= Fierce 的 3 只一阶异兽」。
+	// 用途：妖王围猎验收（configure_enemies([Species::QiongQi]) → create(Large)），
+	// 让沙盒战斗能指定妖王 / 灾厄（is_boss 由物种 tier 推导，仍由核心裁决）。
+	// 失败返回 false + last_error()；成功后写回 m_enemy_species，可反复调整。
+	bool configure_enemies(godot::PackedInt32Array p_species_ids);
+
 	// --- 只读查询 -----------------------------------------------------------
 	[[nodiscard]] int64_t width() const;
 	[[nodiscard]] int64_t height() const;
 	[[nodiscard]] int64_t unit_count() const;
+	// 当前生效的敌方数量：建场后 = 实际 BattleSim 里 Team::Enemy 的单位数
+	// （configure_enemies 覆盖 / 默认阵容的最终裁决值）；未建场 =
+	// configure_enemies() 的配置数，未配置 = 默认 3。只读，不建场也可调用。
+	[[nodiscard]] int64_t enemy_count() const;
 
 	// 单位快照（index = 单位在 BattleSim::units() 中的下标，0 起）。
 	// keys: id(int) / team(int, 0=Player 方, 1=Enemy 方) / x(int, offset) / y(int, offset) /
@@ -209,6 +222,9 @@ private:
 	// party_species 与 player_count 同长，0 = 人类，正数 = Species 枚举值 + 1。
 	int64_t m_party_player_count{0};
 	std::vector<int32_t> m_party_species{};
+	// 自定义敌方阵容：空 = 未配置（默认 3 只同域一阶异兽）；
+	// 非空时元素即 data::Species 枚举值（0..23），长度 1..HUNT_ENEMY_CAPACITY。
+	std::vector<int32_t> m_enemy_species{};
 	mutable godot::String m_last_error{};
 };
 

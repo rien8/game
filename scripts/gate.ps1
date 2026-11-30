@@ -2,7 +2,8 @@
 #
 # Usage:
 #   pwsh -File scripts/gate.ps1              # fast gates: build, tests, style, data
-#   pwsh -File scripts/gate.ps1 -Full        # + world_check 5x32 @192, golden check and G5c headless smoke
+#   pwsh -File scripts/gate.ps1 -Full        # + world_check 5x32 @192, golden check, G5c headless smoke
+#                                            #   and G5d five-domain playthrough (P4.6)
 #   pwsh -File scripts/gate.ps1 -SkipBuild   # only run the checks (binaries already built)
 #
 # Exit code 0 = every gate passed.
@@ -107,6 +108,13 @@ if ($Full) {
 	Invoke-GateStep 'G5c headless smoke (GDExtension chain + 365d world + leak check)' {
 		cmd /c scripts\test-headless.bat
 		if ($LASTEXITCODE -ne 0) { throw "headless smoke failed" }
+	}
+	# P4.6: 五域端到端可玩性验收（世界运营 + 妖王围猎 + 副本 + 报告落盘）。
+	Invoke-GateStep 'G5d five-domain playthrough (P4.6)' {
+		$playthrough_log = (& "$Root\godot\Godot_v4.7.2-stable_win64_console.exe" --headless --path game --script res://scripts/playthrough_smoke.gd 2>&1) | Out-String
+		Write-Host $playthrough_log.Trim()
+		if ($LASTEXITCODE -ne 0) { throw "five-domain playthrough failed (exit $LASTEXITCODE)" }
+		if ($playthrough_log -notmatch 'PLAYTHROUGH_OK') { throw "PLAYTHROUGH_OK marker missing" }
 	}
 	Invoke-GateStep 'world_check 5 domains x 32 seeds @192' {
 		& .\build\bin\sim_cli.exe world_check --seeds=32 --size=192

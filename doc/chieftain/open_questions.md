@@ -42,3 +42,4 @@
 | Q36 | `DahuangWorld.create()` 不接受 population 与 fate_spends：菜单滑块/气运消费项只写进 RunConfig，不影响世界（核心 StartConfig 已有字段） | P3.3 给 bind 层加**新增可选参数重载**（`create(seed, domain, scale, difficulty, population=-1, fate_spends：PackedInt32Array)`）；核心不改 | P3.3 | P3.3 开工时 |
 | Q37 | `events()` 只返回最后一 tick（WorldSim 每 tick 清日志），30 天推进的事件日志只剩第 30 天 | UI 已按「最近 5 条」呈现；若要完整历史需 sim 侧加环形日志（改冻结头，P4.6 前评估） | P4.3 | 不阻塞 |
 | Q38 | 核心没有锻造指令（P2.7 `tribe::forge_item` 只是 tribe 层函数，`submit_command` 无对应 kind） | P4.3 炼器坊做成「12 配方条件预览 + 能否锻造判定」，按钮禁用并提示；P4.6 评估是否新增 kind 13 ForgeItem（需改 sim 冻结头，加新命令） | P4.3 | P4.6 前评估 |
+| Q39 | 沙盒战棋 AI 在「敌我距离超出接战线」时会长期互相 defend（穷奇 3 例 30000 动作仍不结束）；世界内围猎走回合上限判负不受影响 | P4.6 按「未胜利」如实记录；后续若要修，需在 battle_ai 的移动决策加「绕障/追击重规划」（core/tactics 改动，非本阶段范围） | P4.6 | 后续阶段 |
