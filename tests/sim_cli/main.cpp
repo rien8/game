@@ -8,6 +8,7 @@
 
 #include "base/hash.h"
 #include "data_check.h"
+#include "world_check.h"
 #include "world/world_map.h"
 
 #include <bit>
@@ -217,7 +218,7 @@ struct DumpOptions {
 
 [[nodiscard]] uint32_t run_version() {
 	std::println("sim_cli {} (sandbox-sim chieftain rewrite)", CLI_VERSION);
-	std::println("commands: version | dump-tiles | data_check");
+	std::println("commands: version | dump-tiles | data_check | world_check | world_dump");
 	return 0;
 }
 
@@ -225,7 +226,7 @@ struct DumpOptions {
 
 int main(int argc, char** argv) {
 	if (argc < 2) {
-		std::println(stderr, "usage: sim_cli <version|dump-tiles|data_check> [options]");
+		std::println(stderr, "usage: sim_cli <version|dump-tiles|data_check|world_check|world_dump> [options]");
 		return 2;
 	}
 	const std::string_view command{argv[1]};
@@ -234,6 +235,45 @@ int main(int argc, char** argv) {
 	}
 	if (command == "dump-tiles") {
 		return run_dump_tiles(argc, argv);
+	}
+	if (command == "world_check") {
+		uint64_t seeds = 32;
+		uint64_t size = 192;
+		for (int i = 2; i < argc; ++i) {
+			const std::string_view option{argv[i]};
+			std::string_view value;
+			uint64_t parsed = 0;
+			if (parse_arg(option, "--seeds", value) && parse_uint(value, parsed) && parsed >= 1 && parsed <= 256) {
+				seeds = parsed;
+			} else if (parse_arg(option, "--size", value) && parse_uint(value, parsed) && parsed >= 64 && parsed <= 512) {
+				size = parsed;
+			} else {
+				std::println(stderr, "[world_check] bad argument '{}'", option);
+				return 2;
+			}
+		}
+		return cli::run_world_check(static_cast<uint32_t>(seeds), static_cast<uint32_t>(size));
+	}
+	if (command == "world_dump") {
+		uint64_t seed = 12345;
+		uint64_t size = 192;
+		uint64_t domain = 0;
+		for (int i = 2; i < argc; ++i) {
+			const std::string_view option{argv[i]};
+			std::string_view value;
+			uint64_t parsed = 0;
+			if (parse_arg(option, "--seed", value) && parse_uint(value, parsed)) {
+				seed = parsed;
+			} else if (parse_arg(option, "--size", value) && parse_uint(value, parsed) && parsed >= 64 && parsed <= 1024) {
+				size = parsed;
+			} else if (parse_arg(option, "--domain", value) && parse_uint(value, parsed) && parsed <= 4) {
+				domain = parsed;
+			} else {
+				std::println(stderr, "[world_dump] bad argument '{}'", option);
+				return 2;
+			}
+		}
+		return cli::run_world_dump(seed, static_cast<uint32_t>(size), static_cast<uint32_t>(domain));
 	}
 	if (command == "data_check") {
 		bool dump_catalog = false;
@@ -249,6 +289,6 @@ int main(int argc, char** argv) {
 		return cli::run_data_check(dump_catalog);
 	}
 	std::println(stderr, "unknown command '{}'", command);
-	std::println(stderr, "usage: sim_cli <version|dump-tiles|data_check> [options]");
+	std::println(stderr, "usage: sim_cli <version|dump-tiles|data_check|world_check|world_dump> [options]");
 	return 2;
 }

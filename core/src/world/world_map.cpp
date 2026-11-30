@@ -78,6 +78,12 @@ void WorldMap::mark_all_dirty() noexcept {
 	++m_revisions.prop_revision;
 }
 
+void WorldMap::refresh_after_external_edit() noexcept {
+	rebuild_near_vein_mask();
+	m_land_mask_dirty = true;
+	mark_all_dirty();
+}
+
 void WorldMap::push_change(
 	uint32_t tx,
 	uint32_t ty,

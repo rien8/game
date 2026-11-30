@@ -55,6 +55,10 @@ namespace SurfaceFlag {
 	inline constexpr uint8_t BLIGHT_RIFT = 1u << 1;     // 煞气裂隙源头
 	inline constexpr uint8_t BLIGHT_SCORCHED = 1u << 2; // 重度煞气焦土
 	inline constexpr uint8_t RIFT_SUPPRESSED = 1u << 3; // 裂隙被天雷暂时封印
+	inline constexpr uint8_t SANCTUARY = 1u << 4;       // 上古结界（灵脉域出生保底）
+	inline constexpr uint8_t RELIC_SITE = 1u << 5;      // 古战场遗骸（瘴渊域出生保底）
+	inline constexpr uint8_t HOT_SPRING = 1u << 6;      // 地热温泉眼（瘴渊域出生保底）
+	inline constexpr uint8_t ORE_DEPOSIT = 1u << 7;     // 露天矿脉（山林域出生保底）
 }
 
 // 2.5D 立面地物簇种类（顺序与 props_atlas.png 3x3 索引 0..8 严格对齐）

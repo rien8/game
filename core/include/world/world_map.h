@@ -67,6 +67,12 @@ public:
 	}
 
 	[[nodiscard]] std::span<const MapTile> tiles() const noexcept { return m_tiles; }
+
+	// Mutable access for generators/carvers that rewrite terrain in bulk
+	// (P1.2 domain bias + spawn-guarantee carving). ALWAYS follow a batch of
+	// edits with refresh_after_external_edit().
+	[[nodiscard]] std::span<MapTile> tiles_mutable() noexcept { return m_tiles; }
+	void refresh_after_external_edit() noexcept;
 	// 主陆掩码按需重建：水陆分布变化后不会立刻全图 BFS，而是下次查询时刷新。
 	// 返回的 span 在下一次水陆变化 + 查询之前有效。
 	[[nodiscard]] std::span<const uint8_t> main_land_mask() const noexcept;
