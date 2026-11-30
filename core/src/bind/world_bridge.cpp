@@ -1,5 +1,6 @@
 #include "world_bridge.h"
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstddef>
@@ -187,14 +188,114 @@ bool DahuangWorld::create(
 		// headless 冒烟一定能看到 humans > 0。
 		config.population = core::data::scale_def(config.scale).pop_max;
 
-		std::expected<core::sim::WorldSim, core::Error> created = core::sim::WorldSim::create(config);
-		if (!created) {
-			set_error(bind::error_text("create", created.error()));
+		return create_world(config, "create");
+	});
+}
+
+// Q36：人口 + 天命气运消费项的建世界重载。参数域校验与 create() 保持一致；
+// 消费项数组的元素是 core::data::FatePurchase 类别（核心没有独立的
+// FateSpendKind 枚举，见报告说明），每项取该类别下第一条 FATE_OPTION_DEFS 选项。
+bool DahuangWorld::create_with_setup(
+	int64_t p_seed,
+	int64_t p_domain,
+	int64_t p_scale,
+	int64_t p_difficulty,
+	int64_t p_population,
+	godot::PackedInt32Array p_fate_spend_kinds
+) {
+	clear_error();
+	return guarded(false, [&]() -> bool {
+		m_world.reset();
+		m_events.clear();
+
+		if (p_domain < -1 || p_domain >= static_cast<int64_t>(core::data::Domain::Count)) {
+			set_error(bind::to_godot_string(
+				"create_with_setup: domain must be -1 (random) or 0..4"
+			));
 			return false;
 		}
-		m_world = std::make_unique<core::sim::WorldSim>(std::move(*created));
-		return true;
+		if (p_scale < 0 || p_scale >= static_cast<int64_t>(core::data::Scale::Count)) {
+			set_error(bind::to_godot_string("create_with_setup: scale must be 0..3"));
+			return false;
+		}
+		if (p_difficulty < 0 || p_difficulty >= static_cast<int64_t>(core::data::Difficulty::Count)) {
+			set_error(bind::to_godot_string("create_with_setup: difficulty must be 0..2"));
+			return false;
+		}
+
+		const int64_t spend_count = p_fate_spend_kinds.size();
+		if (spend_count < 0 || spend_count > static_cast<int64_t>(core::sim::MAX_FATE_SPENDS)) {
+			set_error(bind::to_godot_string("create_with_setup: too many fate spend kinds"));
+			return false;
+		}
+
+		core::sim::StartConfig config{};
+		config.seed = static_cast<uint64_t>(p_seed);
+		config.scale = static_cast<core::data::Scale>(p_scale);
+		config.difficulty = static_cast<core::data::Difficulty>(p_difficulty);
+		if (p_domain < 0) {
+			config.random_domain = true;
+			config.domain = core::data::Domain::FertilePlains;
+		} else {
+			config.domain = static_cast<core::data::Domain>(p_domain);
+		}
+
+		const core::data::ScaleDef &scale = core::data::scale_def(config.scale);
+		if (p_population <= 0) {
+			config.population = scale.pop_max;
+		} else {
+			const int64_t clamped = std::clamp<int64_t>(
+				p_population,
+				static_cast<int64_t>(scale.pop_min),
+				static_cast<int64_t>(scale.pop_max)
+			);
+			config.population = static_cast<uint16_t>(clamped);
+		}
+
+		for (int64_t index = 0; index < spend_count; ++index) {
+			const int32_t kind = p_fate_spend_kinds[index];
+			if (kind < 0 || kind >= static_cast<int32_t>(core::data::FatePurchase::Count)) {
+				set_error(bind::to_godot_string(
+					"create_with_setup: fate spend kind must be 0..2 (FatePurchase)"
+				));
+				return false;
+			}
+			const auto category = static_cast<core::data::FatePurchase>(kind);
+			bool found = false;
+			for (std::size_t option = 0; option < core::data::FATE_OPTION_DEFS.size(); ++option) {
+				if (core::data::FATE_OPTION_DEFS[option].category != category) {
+					continue;
+				}
+				config.fate_spends[static_cast<std::size_t>(index)] = core::sim::FateSpend{
+					.category = category,
+					.option_index = static_cast<uint8_t>(option),
+				};
+				found = true;
+				break;
+			}
+			if (!found) {
+				set_error(bind::to_godot_string(
+					"create_with_setup: no fate option for the requested spend kind"
+				));
+				return false;
+			}
+		}
+		config.fate_spend_count = static_cast<uint8_t>(spend_count);
+
+		return create_world(config, "create_with_setup");
 	});
+}
+
+// create()/create_with_setup() 共用实现：调用方已完成参数校验与旧世界清理。
+bool DahuangWorld::create_world(core::sim::StartConfig p_config, std::string_view p_operation) {
+	std::expected<core::sim::WorldSim, core::Error> created =
+		core::sim::WorldSim::create(p_config);
+	if (!created) {
+		set_error(bind::error_text(p_operation, created.error()));
+		return false;
+	}
+	m_world = std::make_unique<core::sim::WorldSim>(std::move(*created));
+	return true;
 }
 
 int64_t DahuangWorld::step(int64_t p_days) {
@@ -754,6 +855,18 @@ void DahuangWorld::_bind_methods() {
 	godot::ClassDB::bind_method(
 		godot::D_METHOD("create", "seed", "domain", "scale", "difficulty"),
 		&DahuangWorld::create
+	);
+	godot::ClassDB::bind_method(
+		godot::D_METHOD(
+			"create_with_setup",
+			"seed",
+			"domain",
+			"scale",
+			"difficulty",
+			"population",
+			"fate_spend_kinds"
+		),
+		&DahuangWorld::create_with_setup
 	);
 	godot::ClassDB::bind_method(godot::D_METHOD("step", "days"), &DahuangWorld::step);
 	godot::ClassDB::bind_method(godot::D_METHOD("tick"), &DahuangWorld::tick);

@@ -2,7 +2,7 @@
 #
 # Usage:
 #   pwsh -File scripts/gate.ps1              # fast gates: build, tests, style, data
-#   pwsh -File scripts/gate.ps1 -Full        # + world_check 5x32 @192 and golden check
+#   pwsh -File scripts/gate.ps1 -Full        # + world_check 5x32 @192, golden check and G5c headless smoke
 #   pwsh -File scripts/gate.ps1 -SkipBuild   # only run the checks (binaries already built)
 #
 # Exit code 0 = every gate passed.
@@ -102,6 +102,11 @@ if ($Full) {
 		$log = (& .\build\bin\sim_cli.exe bench --size=192 --ticks=180 --repeats=2 --humans=1450) | Out-String
 		Write-Host $log.Trim()
 		if ($LASTEXITCODE -ne 0) { throw "bench failed" }
+	}
+	# P3.3: native tests + Godot import + bridge/battle/menu/headless smoke chain + leak grep.
+	Invoke-GateStep 'G5c headless smoke (GDExtension chain + 365d world + leak check)' {
+		cmd /c scripts\test-headless.bat
+		if ($LASTEXITCODE -ne 0) { throw "headless smoke failed" }
 	}
 	Invoke-GateStep 'world_check 5 domains x 32 seeds @192' {
 		& .\build\bin\sim_cli.exe world_check --seeds=32 --size=192

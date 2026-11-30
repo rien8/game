@@ -4,6 +4,8 @@
 //
 // P3.1 交付契约（P3.3 / P4 按此写 GDScript，方法名与参数名不可改）：
 //   create(seed, domain, scale, difficulty) -> bool
+//   create_with_setup(seed, domain, scale, difficulty, population, fate_spend_kinds) -> bool
+//                                // Q36：可选人口 + 天命气运消费项；population <= 0 = 档位上界
 //   step(days) -> int            // 1 tick = 1 天；返回实际推进天数
 //   tick() / state_hash() -> int
 //   stats() / snapshot() -> Dictionary
@@ -30,9 +32,11 @@
 #include <godot_cpp/classes/ref_counted.hpp>
 #include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
+#include <godot_cpp/variant/packed_int32_array.hpp>
 #include <godot_cpp/variant/string.hpp>
 
 #include "sim/events.h"
+#include "sim/start_config.h"
 #include "sim/world_sim.h"
 
 namespace dahuang {
@@ -47,6 +51,23 @@ public:
 	// 建世界：seed 任意（含 0/负数，按位转 uint64）；domain < 0 = 随机出生域；
 	// 失败时 last_error() 给出 core::Error 字符串并返回 false。
 	bool create(int64_t p_seed, int64_t p_domain, int64_t p_scale, int64_t p_difficulty);
+
+	// Q36：带开局定制的建世界（只增重载，create() 行为不变，等价于
+	// population = -1 + 空消费数组）。
+	//   population      : <= 0 用该规模档的上界；否则 clamp 到 [pop_min, pop_max]；
+	//   fate_spend_kinds: 天命消费项类别表（core::data::FatePurchase 的枚举值，
+	//                     每项取该类别下第一条 FATE_OPTION_DEFS 选项）；
+	//                     空数组 = 无消费；长度上限 core::sim::MAX_FATE_SPENDS。
+	// 气运账本由核心 validate_start_config 统一扣除（见 sim/start_config.h），
+	// 失败返回 false + last_error()。
+	bool create_with_setup(
+		int64_t p_seed,
+		int64_t p_domain,
+		int64_t p_scale,
+		int64_t p_difficulty,
+		int64_t p_population,
+		godot::PackedInt32Array p_fate_spend_kinds
+	);
 
 	// 推进 N 天（1 tick = 1 天）。返回实际推进天数；未建世界 / N<=0 返回 0。
 	int64_t step(int64_t p_days);
@@ -87,6 +108,11 @@ private:
 
 	void clear_error() const { m_last_error = godot::String(); }
 	void set_error(godot::String p_message) const { m_last_error = std::move(p_message); }
+
+	// create() / create_with_setup() 共用：把已校验的 StartConfig 交给核心并持有实例。
+	// 调用方负责先清空旧世界（m_world/m_events）并把参数校验做完；
+	// p_operation 只用于失败时的 last_error 前缀（"create" / "create_with_setup"）。
+	bool create_world(core::sim::StartConfig p_config, std::string_view p_operation);
 
 	// 唯一持有的模拟核实例（零拷贝原则：整局世界只在 create 时构造一次）。
 	std::unique_ptr<core::sim::WorldSim> m_world{};
