@@ -560,6 +560,10 @@ P0.1 → P0.2 → P0.3
 
 ## 15. 执行状态表（每完成一个子阶段回填）
 
+> **31/31 子阶段全部完成**（2026-12-01）。门禁：`pwsh -File scripts\gate.ps1` = 9/9，
+> `gate.ps1 -Full` = **15/15**（含 A4 百年、A7 性能、headless 冒烟、五域通关）；native 单测 **257/257**。
+> 设计/实现空白见 `open_questions.md`（Q01–Q39），平衡结论见 `balance_report.md`，可玩性验收见 `reports/p46_playthrough.md`。
+
 | ID | 状态 | gate tag | 完成日期 | 指标快照 / 备注 |
 | --- | --- | --- | --- | --- |
 | P0.1 | ✅ 完成 | `p0.1-gate` | 2026-12-01 | `v0-mvp` tag + `feat/chieftain`；`check-env.ps1` 全绿 |
@@ -568,35 +572,41 @@ P0.1 → P0.2 → P0.3
 | P0.4 | ✅ 完成 | `p0.4-gate` | 2026-12-01 | 瓦片 golden **8/8** 逐位复现（debug + release）；`map`→`world` 完成 |
 | P1.1 | ✅ 完成 | `p1.1-gate` | 2026-12-01 | base/ 7 头 + data/ 12 表；`data_check` 878 项；单测 51 条；冻结点① |
 | P1.2 | ✅ 完成 | `p1.2-gate` | 2026-12-01 | 五域占比 0.200；5×32 种子保底 **100%**（1 候选 / 0.99 雕刻）；`world_dump` 可视化 |
-| P1.2 | 待开始 | — | — | 保底成功率 / 平均尝试 |
-| P1.3 | ✅ 完成 | `p1.3-gate` | 2026-12-01 | agent 模块 2938 行；38 单测；AI 0.37–0.50 ms/tick（1500+300） |
-| P1.4 | ✅ 完成 | `p1.4-gate` | 2026-12-01 | tribe 模块 2414 行；26 单测；10 年经济不出现负库存；building_hash 基线 |
+| P1.3 | ✅ 完成 | `p1.3-gate` | 2026-12-01 | agent 模块 2938 行；38 单测；AI 0.37–0.50 ms/tick（1500+300）；冻结点② |
+| P1.4 | ✅ 完成 | `p1.4-gate` | 2026-12-01 | tribe 模块 2414 行；26 单测；10 年经济不出现负库存；`building_hash` 基线 |
 | P1.5 | ✅ 完成 | `p1.5-gate` | 2026-12-01 | heaven 912 行；15 单测；A5 只命中个体不变量 |
 | P1.6 | ✅ 完成 | `p1.6-gate` | 2026-12-01 | vanguard 1381 行；11 单测；行军/遭遇/定居/调拨 |
-| P1.7 | ✅ 完成 | `p1.7-gate` | 2026-12-01 | WorldSim 2251 行 + 14 单测；A6 跨 debug/release 逐位一致 |
+| P1.7 | ✅ 完成 | `p1.7-gate` | 2026-12-01 | WorldSim 2251 行 + 14 单测；A6 跨 debug/release 逐位一致；冻结点③ |
 | P1.8 | ✅ 完成 | `p1.8-gate` | 2026-12-01 | run/matrix/idle/bench + 五域机器人；**A1 全量 1920 局 100%**；A7 0.28 ms/tick |
-| P1.9 | ✅ 完成 | `p1.9-gate` | 2026-12-01 | 平衡基线 v2：**A1 100%/A2 PASS/A3 8.3% vs 83.3%/A4 40/40/A5/A6/A7 0.18ms/A8/A9 全绿**；见 `balance_report.md` |
-| P1.9 | 🚧 进行中 | — | — | 经济正循环/A2/A3/A4 调参 |
+| P1.9 | ✅ 完成 | `p1.9-gate` | 2026-12-01 | 平衡基线 v2：**A1 100% / A2 PASS / A3 8.3% vs 83.3% / A4 40/40 / A5 / A6 / A7 0.18 ms / A8 / A9** |
 | P2.1 | ✅ 完成 | `p2.1-gate` | 2026-12-01 | Hex 棋盘 + CTB + Dijkstra 寻路（13 单测，与 Bellman-Ford 穷举一致） |
 | P2.2 | ✅ 完成 | `p2.2-gate` | 2026-12-01 | 命中/伤害/架势/ZOC/借机/元素连锁（16 单测） |
 | P2.3 | ✅ 完成 | `p2.3-gate` | 2026-12-01 | 四定位钩子 + 换装 1 AP + 技能栏跟随武器（含在 P2.2 的 16 条内） |
-| P2.4 | ✅ 完成 | `p2.4-gate` | 2026-12-01 | battlefield 1457 行 + 12 单测；5 域×32 种子连通/无孤岛；生成 19~52 µs（release），3120 场压测 0 失败 |
-| P2.5 | ✅ 完成 | `p2.5-gate` | 2026-12-01 | battle_ai/boss_part 1298 行 + 15 单测；威胁表/24 兽决策合法/部位破坏禁技与断翼；`BattleUnit` 只增 11 行 |
-| P2.6 | ✅ 完成 | `p2.6-gate` | 2026-12-01 | hunt_flow 1169 行 + 15 单测；围猎/贡献度/妖王部位/2~3 层副本；12v8 release 10 ms；跨构型确定性一致 |
-| P2.8 | ✅ 完成 | `p2.8-gate` | 2026-12-01 | battle_hook 702 行 + 12 单测；`--tactics` 下 A1 100%/A2 PASS/A4 PASS；默认路径 A7 0.196 ms/tick 不退化；257 单测全绿 |
-| P3.2 | ✅ 完成 | `p3.2-gate` | 2026-12-01 | battle_bridge 1918 行；`DahuangBattle` 手动指挥 30 回合打完（MANUAL_BATTLE_OK）、自动战斗/确定性/技能预览全过；dll 797 KiB |`n| P4.1 | ✅ 完成 | `p4.1-gate` | 2026-12-01 | menu/world_shell 场景 + 控制器 1217 行；5 域×4 规模开门冒烟 377 断言；气运账本与核心一致；真实切场景 OK || P4.0 | ✅ 完成 | `p4.0-gate` | 2026-12-01 | 素材管线 995 行 + 36 条 manifest（19 真实/17 占位）；幂等/--check/缺素材降级全过；GDScript 清单 + 占位纹理 || P3.1 | ✅ 完成 | `p3.1-gate` | 2026-12-01 | bind 模块 1047 行；DahuangWorld GDExtension 调试/发布 dll 583/550 KiB；headless 冒烟 	ick=30 humans=41；native 构建不受影响 |
-| P4.2 | ✅ 完成 | `p4.2-gate` | 2026-12-01 | map_renderer 739 行 + 相机/水墨 shader/迷雾；地块单纹理 + MultiMesh 实体 + 领土多边形；refresh 7.8 ms、**FPS 115**、2500 实体无掉帧；截图 3 张 |
-| P4.3 | ✅ 完成 | `p4.3-gate` | 2026-12-01 | 5 面板 2541 行 GDScript + bind 只增 catalogs()/settlement_detail()；5 条真实指令 0 回执、建造队列可取消；截图 5 张；Q38 锻造指令缺口 |
-| P4.4 | ✅ 完成 | `p4.4-gate` | 2026-12-01 | fx_layer 786 行 + 劫云/祥云 shader；劫云预警 7s/落雷 0.25s 回收；编年史 30 历史 5 可见三色；A5 视觉不误伤（喂入前后 snapshot 逐条相同）；FPS 97.5 |
-| P4.5 | ✅ 完成 | `p4.5-gate` | 2026-12-01 | tactics.tscn + hex_view 693 行 + 控制器 1318 行；六边形往返自检 221 格；手动 39 步/17 回合打完；自动战/结算 overlay/世界壳演武场入口；FPS 90.4；Q35 世界状态不变 |
-| P4.6 | ✅ 完成 | `p4.6-gate` | 2026-12-01 | 五域通关 5/5（136~358 天到分聚落）、妖王 3/5、副本 4/5；configure_enemies 只增；gate -Full **15/15**；p46_playthrough.md |
-| P3.3 | ✅ 完成 | `p3.3-gate` | 2026-12-01 | headless_smoke 266 行（365 天/hash 变化/气运消费/战棋/泄漏）；test-headless.bat 重新启用 4 个 smoke + 泄漏闸门；build-all 默认构建 gdext；gate -Full 14/14 |
-| P2.7 | ✅ 完成 | `p2.7-gate` | 2026-12-01 | forge_defs 12 配方 + 10 兽纹 + 24 尤里卡映射；loot_flow 443 行 + 14 单测；首杀 1500‰ / 部位过滤 / Q15 单槽位 || P2.4–P2.8 | 待开始 | — | — | |
-| P3.1–P3.3 | 待开始 | — | — | |
-| P4.0–P4.6 | 待开始 | — | — | |
+| P2.4 | ✅ 完成 | `p2.4-gate` | 2026-12-01 | battlefield 1457 行 + 12 单测；5 域×32 种子连通/无孤岛；3120 场压测 0 失败 |
+| P2.5 | ✅ 完成 | `p2.5-gate` | 2026-12-01 | battle_ai/boss_part 1298 行 + 15 单测；威胁表/部位破坏禁技与断翼；`BattleUnit` 只增 11 行 |
+| P2.6 | ✅ 完成 | `p2.6-gate` | 2026-12-01 | hunt_flow 1169 行 + 15 单测；围猎/贡献度/妖王部位/2~3 层副本；12v8 release 10 ms |
+| P2.7 | ✅ 完成 | `p2.7-gate` | 2026-12-01 | forge_defs 12 配方 + 10 兽纹 + 24 尤里卡映射；loot_flow 443 行 + 14 单测 |
+| P2.8 | ✅ 完成 | `p2.8-gate` | 2026-12-01 | battle_hook 702 行 + 12 单测；`--tactics` 下 A1/A2/A4 全绿；默认路径 A7 0.196 ms/tick |
+| P3.1 | ✅ 完成 | `p3.1-gate` | 2026-12-01 | bind 模块 1047 行；`DahuangWorld` dll 583/550 KiB；headless 冒烟 `tick=30 humans=41` |
+| P3.2 | ✅ 完成 | `p3.2-gate` | 2026-12-01 | battle_bridge 1918 行；手动指挥 30 回合打完；自动战/确定性/技能预览全过 |
+| P3.3 | ✅ 完成 | `p3.3-gate` | 2026-12-01 | headless_smoke 266 行；test-headless 4 smoke + 泄漏闸门；build-all 默认 gdext |
+| P4.0 | ✅ 完成 | `p4.0-gate` | 2026-12-01 | 素材管线 995 行 + 36 条 manifest（19 真实/17 占位）；幂等/--check/降级全过 |
+| P4.1 | ✅ 完成 | `p4.1-gate` | 2026-12-01 | menu/world_shell 1217 行；5 域×4 规模冒烟 377 断言；气运账本与核心一致 |
+| P4.2 | ✅ 完成 | `p4.2-gate` | 2026-12-01 | map_renderer 739 行 + 水墨 shader/迷雾/领土/相机；refresh 7.8 ms、**FPS 115** |
+| P4.3 | ✅ 完成 | `p4.3-gate` | 2026-12-01 | 5 面板 2541 行 + bind 只增 `catalogs()`/`settlement_detail()`；真实指令回执 |
+| P4.4 | ✅ 完成 | `p4.4-gate` | 2026-12-01 | fx_layer 786 行；劫云/祥云/落雷；A5 视觉不误伤；编年史三色播报；FPS 97.5 |
+| P4.5 | ✅ 完成 | `p4.5-gate` | 2026-12-01 | tactics.tscn + hex_view 693 行 + 控制器 1318 行；手动 39 步打完；FPS 90.4 |
+| P4.6 | ✅ 完成 | `p4.6-gate` | 2026-12-01 | 五域通关 5/5（136~358 天）、妖王 3/5、副本 4/5；gate -Full **15/15**；`p46_playthrough.md` |
 
----
+### 15.1 阶段收口
 
+| 阶段 | 子阶段 | 状态 | 关键证据 |
+| --- | --- | --- | --- |
+| Phase 0 基座 | P0.1–P0.4 | ✅ 4/4 | 构建/单测/golden/map→world 迁移 |
+| Phase 1 模拟核 | P1.1–P1.9 | ✅ 9/9 | A1–A9 全绿（1920 局 / A2 / A3 / 百年 A4 / A7 0.18 ms） |
+| Phase 2 战棋核 | P2.1–P2.8 | ✅ 8/8 | 战棋 3 层（棋盘/结算/定位）+ 战场生成 + AI + 流程 + 掉落 + 世界接线 |
+| Phase 3 桥接 | P3.1–P3.3 | ✅ 3/3 | GDExtension 两桥 + headless 冒烟链 + 泄漏闸门 |
+| Phase 4 表现 | P4.0–P4.6 | ✅ 7/7 | 素材/菜单/大地图/面板/特效/战棋场景/五域通关 |
 ## 附录 A · P0 第一批动作（可直接执行）
 
 ```powershell

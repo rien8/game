@@ -1,6 +1,6 @@
 # P4.6 五域通关验收报告（端到端可玩性）
 
-- 日期：2026-12-01 07:52:06
+- 日期：2026-12-01 07:56:16
 - 引擎：Godot 4.7.2-stable (official)（headless）
 - 核心 / 桥接版本：dahuang-bridge/P3.1 core/data_v1
 - 脚本：`game/scripts/playthrough_smoke.gd`（`extends SceneTree`，headless）
