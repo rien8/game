@@ -412,7 +412,32 @@ int main(int argc, char** argv) {
 		}
 		return cli::run_data_check(dump_catalog);
 	}
+	if (command == "chronicle") {
+		cli::ChronicleOptions options{};
+		for (int i = 2; i < argc; ++i) {
+			const std::string_view option{argv[i]};
+			std::string_view value;
+			uint64_t parsed = 0;
+			if (parse_arg(option, "--seed", value) && parse_uint(value, parsed)) {
+				options.seed = parsed;
+			} else if (parse_arg(option, "--size", value) && parse_uint(value, parsed) && parsed >= 64 && parsed <= 512) {
+				options.size = static_cast<uint32_t>(parsed);
+			} else if (parse_arg(option, "--years", value) && parse_uint(value, parsed) && parsed >= 1 && parsed <= 10000) {
+				options.years = static_cast<uint32_t>(parsed);
+			} else if (parse_arg(option, "--pop", value) && parse_uint(value, parsed) && parsed >= 3 && parsed <= 500) {
+				options.population = static_cast<uint16_t>(parsed);
+			} else if (parse_arg(option, "--domain", value) && parse_uint(value, parsed) && parsed <= 4) {
+				options.domain = static_cast<core::data::Domain>(parsed);
+			} else if (option == "--no-bot") {
+				options.bot = false;
+			} else {
+				std::println(stderr, "[chronicle] bad argument '{}'", option);
+				return 2;
+			}
+		}
+		return cli::run_chronicle(options);
+	}
 	std::println(stderr, "unknown command '{}'", command);
-	std::println(stderr, "usage: sim_cli <version|dump-tiles|data_check|world_check|world_dump|run|matrix|idle|bench|a4> [options]");
+	std::println(stderr, "usage: sim_cli <version|dump-tiles|data_check|world_check|world_dump|run|matrix|idle|bench|a4|chronicle> [options]");
 	return 2;
 }

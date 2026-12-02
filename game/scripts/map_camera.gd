@@ -20,6 +20,8 @@ var map_size_px := Vector2(1536.0, 1536.0)
 
 var _started := false
 var _dragging := false
+var _drag_button := 0
+var _drag_press_pos := Vector2.ZERO
 var _drag_last_pos := Vector2.ZERO
 var _tutorial_notified := false
 
@@ -56,25 +58,57 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseButton:
 		var button := event as InputEventMouseButton
-		if button.button_index == MOUSE_BUTTON_LEFT or button.button_index == MOUSE_BUTTON_MIDDLE:
-			_dragging = button.pressed
-			_drag_last_pos = button.position
+		if button.button_index == MOUSE_BUTTON_RIGHT or button.button_index == MOUSE_BUTTON_MIDDLE or button.button_index == MOUSE_BUTTON_LEFT:
+			if button.pressed:
+				_dragging = true
+				_drag_button = button.button_index
+				_drag_press_pos = button.position
+				_drag_last_pos = button.position
+			else:
+				_dragging = false
+				_drag_button = 0
 		elif button.pressed and button.button_index == MOUSE_BUTTON_WHEEL_UP:
-			set_zoom_level(zoom.x * ZOOM_STEP)
+			_zoom_at_screen(zoom.x * ZOOM_STEP, button.position)
 			_notify_camera_used()
 			get_viewport().set_input_as_handled()
 		elif button.pressed and button.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			set_zoom_level(zoom.x / ZOOM_STEP)
+			_zoom_at_screen(zoom.x / ZOOM_STEP, button.position)
 			_notify_camera_used()
 			get_viewport().set_input_as_handled()
 	elif event is InputEventMouseMotion and _dragging:
 		var motion := event as InputEventMouseMotion
+		if _drag_button == MOUSE_BUTTON_LEFT and motion.position.distance_to(_drag_press_pos) < 6.0:
+			_drag_last_pos = motion.position
+			return
 		var delta_px := (motion.position - _drag_last_pos) / maxf(zoom.x, 0.1)
 		_drag_last_pos = motion.position
 		if delta_px.length_squared() > 0.25:
 			set_center_px(position - delta_px)
 			_notify_camera_used()
 			get_viewport().set_input_as_handled()
+
+
+func _zoom_at_screen(target_zoom: float, screen_pos: Vector2) -> void:
+	var old_zoom := zoom.x
+	var new_zoom := clampf(target_zoom, ZOOM_MIN, ZOOM_MAX)
+	if is_equal_approx(old_zoom, new_zoom):
+		return
+	var viewport_size := get_viewport_rect().size
+	if viewport_size.x > 0.0 and viewport_size.y > 0.0:
+		var offset_from_center := screen_pos - viewport_size * 0.5
+		var world_before := position + offset_from_center / maxf(old_zoom, 0.05)
+		zoom = Vector2(new_zoom, new_zoom)
+		var world_after := position + offset_from_center / maxf(new_zoom, 0.05)
+		set_center_px(position + (world_before - world_after))
+	else:
+		set_zoom_level(new_zoom)
+
+
+func screen_to_tile(screen_pos: Vector2, viewport_size: Vector2) -> Vector2:
+	if viewport_size.x <= 0.0 or viewport_size.y <= 0.0:
+		return Vector2.ZERO
+	var world_px := position + (screen_pos - viewport_size * 0.5) / maxf(zoom.x, 0.05)
+	return world_px / TILE_PX
 
 
 func _notify_camera_used() -> void:

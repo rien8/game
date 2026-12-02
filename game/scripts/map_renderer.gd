@@ -78,6 +78,9 @@ const BEAST_SMALL_SCALE := 0.45
 @onready var _fog_sprite: Sprite2D = $FogLayer/FogSprite
 @onready var _map_frame: Line2D = $FrameLayer/MapFrame
 @onready var _camera = $MapCamera
+
+var _heatmap_sprite: Sprite2D = null
+var _heatmap_tex: ImageTexture = null
 ## P4.4 FX 层（OverlayLayer 子节点）与 P4.2 聚灵占位标记容器。
 var _fx_layer: Node2D = null
 var _overlay_marks: Node2D = null
@@ -278,6 +281,53 @@ func set_overlay_events(events: Array) -> void:
 	_overlay_events = events
 	if _fx_layer != null:
 		_fx_layer.on_events(events)
+
+
+## 战略热力图层切换：0=标准地貌，1=灵气/灵脉，2=煞气/裂隙。
+func set_strategic_overlay(mode: int, overlay_bytes: PackedByteArray, width: int, height: int) -> void:
+	if mode == 0 or width <= 0 or height <= 0 or overlay_bytes.size() < width * height * 4:
+		if _heatmap_sprite != null:
+			_heatmap_sprite.visible = false
+		return
+	if _heatmap_sprite == null:
+		_heatmap_sprite = Sprite2D.new()
+		_heatmap_sprite.name = "StrategicHeatmap"
+		_heatmap_sprite.centered = false
+		_heatmap_sprite.scale = Vector2(float(TILE_PX), float(TILE_PX))
+		_heatmap_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		if _overlay_layer != null:
+			_overlay_layer.add_child(_heatmap_sprite)
+		else:
+			add_child(_heatmap_sprite)
+	var count := width * height
+	var out := PackedByteArray()
+	out.resize(count * 4)
+	for i in range(count):
+		var src := i * 4
+		var blight_b := overlay_bytes[src + 0]
+		var qi_b := overlay_bytes[src + 1]
+		var flags := overlay_bytes[src + 3]
+		if mode == 1:
+			# 灵气 (Jade #4EA88F) + 灵脉高亮 (flags & 1)
+			var is_vein := (flags & 1) != 0
+			out[src + 0] = 220 if is_vein else 78
+			out[src + 1] = 245 if is_vein else 168
+			out[src + 2] = 210 if is_vein else 143
+			out[src + 3] = 210 if is_vein else clampi(int(float(qi_b) * 0.55), 0, 145)
+		else:
+			# 煞气 (Cinnabar #C84B31) + 裂隙高亮 (flags & 2)
+			var is_rift := (flags & 2) != 0
+			out[src + 0] = 235 if is_rift else 200
+			out[src + 1] = 45 if is_rift else 75
+			out[src + 2] = 40 if is_rift else 49
+			out[src + 3] = 215 if is_rift else clampi(int(float(blight_b) * 0.65), 0, 165)
+	var img := Image.create_from_data(width, height, false, Image.FORMAT_RGBA8, out)
+	if _heatmap_tex == null or _heatmap_tex.get_width() != width or _heatmap_tex.get_height() != height:
+		_heatmap_tex = ImageTexture.create_from_image(img)
+		_heatmap_sprite.texture = _heatmap_tex
+	else:
+		_heatmap_tex.update(img)
+	_heatmap_sprite.visible = true
 
 
 ## P4.4 FX 层根节点（冒烟 / 调试用）；未进树时为 null。

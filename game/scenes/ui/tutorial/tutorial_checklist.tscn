@@ -3,14 +3,14 @@
 [ext_resource type="Script" path="res://scripts/tutorial/tutorial_checklist.gd" id="1_chk"]
 
 [node name="TutorialChecklist" type="PanelContainer"]
-custom_minimum_size = Vector2(310, 0)
+custom_minimum_size = Vector2(292, 0)
 anchors_preset = 1
 anchor_left = 1.0
 anchor_right = 1.0
-offset_left = -336.0
-offset_top = 86.0
-offset_right = -24.0
-offset_bottom = 260.0
+offset_left = -308.0
+offset_top = 64.0
+offset_right = -16.0
+offset_bottom = 216.0
 grow_horizontal = 0
 script = ExtResource("1_chk")
 

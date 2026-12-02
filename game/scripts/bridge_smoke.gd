@@ -98,7 +98,41 @@ func _init() -> void:
 		quit(15)
 		return
 
-	print("BRIDGE_SMOKE_OK tick=%d humans=%d state_hash=%d width=%d height=%d events=%d" % [
-		tick, humans, hash_value, width, height, events.size()
+	if not stats.has("year") or not stats.has("max_generation") or not stats.has("faith_total") or not stats.has("faith_player"):
+		printerr("BRIDGE_SMOKE_FAIL: stats missing Phase 1/2 fields (year/max_generation/faith)")
+		quit(16)
+		return
+	var world_stats: Dictionary = world.get_world_stats()
+	if int(world_stats.get("tick", -1)) != tick:
+		printerr("BRIDGE_SMOKE_FAIL: get_world_stats() tick mismatch")
+		quit(17)
+		return
+	var overlay: PackedByteArray = world.get_map_overlay_bytes()
+	if overlay.size() != width * height * 4:
+		printerr("BRIDGE_SMOKE_FAIL: get_map_overlay_bytes() size=", overlay.size(), " expected ", width * height * 4)
+		quit(18)
+		return
+	var render_buf: PackedFloat32Array = world.get_entity_render_data()
+	if render_buf.size() <= 0 or render_buf.size() % 4 != 0:
+		printerr("BRIDGE_SMOKE_FAIL: get_entity_render_data() invalid size=", render_buf.size())
+		quit(19)
+		return
+	var hit: Dictionary = world.query_entity_or_tribe_at(0.0, 0.0)
+	if not hit.has("kind"):
+		printerr("BRIDGE_SMOKE_FAIL: query_entity_or_tribe_at() missing kind")
+		quit(20)
+		return
+	if not world.set_tribe_focus(1, 0):
+		printerr("BRIDGE_SMOKE_FAIL: set_tribe_focus(1, 0) failed: ", world.last_error())
+		quit(21)
+		return
+	var logs: Array = world.pop_event_logs()
+	if not (logs is Array):
+		printerr("BRIDGE_SMOKE_FAIL: pop_event_logs() did not return Array")
+		quit(22)
+		return
+
+	print("BRIDGE_SMOKE_OK tick=%d humans=%d state_hash=%d width=%d height=%d events=%d render_floats=%d" % [
+		tick, humans, hash_value, width, height, events.size(), render_buf.size()
 	])
 	quit(0)

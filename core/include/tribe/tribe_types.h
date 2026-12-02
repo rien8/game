@@ -121,7 +121,9 @@ struct Tribe {
 	float research_progress{0.0f};
 	DevFocus focus{DevFocus::Farming};
 	float prestige{0.0f};
+	float faith_pool{0.0f}; // 香火 / 天道本源点数
 	int16_t fate_points{0};
+	uint16_t totem_id{0};   // 图腾编号
 	std::vector<SettlementId> settlements{};
 };
 

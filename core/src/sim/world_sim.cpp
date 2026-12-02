@@ -521,7 +521,9 @@ std::expected<WorldSim, core::Error> WorldSim::create(const StartConfig& config)
 	player_tribe.is_player = true;
 	player_tribe.relation = data::Relation::Neutral;
 	player_tribe.focus = data::DevFocus::Farming;
+	player_tribe.faith_pool = 0.0f;
 	player_tribe.fate_points = validation.fate_remaining;
+	player_tribe.totem_id = static_cast<uint16_t>(static_cast<uint8_t>(sim.m_player_domain) + 1u);
 	player_tribe.researching = data::Tech::Count;
 	sim.m_tribes.push_back(player_tribe);
 	for (uint8_t index = 0; index < sim.m_world_gen.neighbor_count; ++index) {
@@ -530,7 +532,9 @@ std::expected<WorldSim, core::Error> WorldSim::create(const StartConfig& config)
 		neighbor.is_player = false;
 		neighbor.relation = data::Relation::Neutral;
 		neighbor.focus = data::DevFocus::Farming;
+		neighbor.faith_pool = 0.0f;
 		neighbor.fate_points = 0;
+		neighbor.totem_id = static_cast<uint16_t>(index + 2u);
 		neighbor.researching = data::Tech::Count;
 		sim.m_tribes.push_back(neighbor);
 	}
@@ -697,6 +701,7 @@ core::agent::Human WorldSim::make_human(
 	human.pos = pos;
 	human.age_years = static_cast<uint16_t>(rng.range(16, 45));
 	human.age_days = static_cast<uint16_t>(rng.range(0, 359));
+	human.generation = 1;
 	human.sex = static_cast<agent::Sex>(rng.below(static_cast<uint32_t>(agent::Sex::Count)));
 	for (std::size_t index = 0; index < agent::ATTR_COUNT; ++index) {
 		human.attrs.values[index] = static_cast<int16_t>(rng.range(30, 70));
@@ -711,6 +716,7 @@ core::agent::Human WorldSim::make_human(
 	human.hp = agent::human_stats(human).max_hp;
 	human.health = agent::HealthState::Healthy;
 	human.injury_days = 0;
+	human.traits = agent::HumanTrait::NONE;
 	human.intent = agent::IntentState{};
 	human.intent.kind = agent::IntentKind::Idle;
 	human.intent.target = pos;
@@ -1045,6 +1051,14 @@ void WorldSim::step_tribes() noexcept {
 		};
 		const tribe::ProductionReport report =
 			tribe::step_settlement(settlement, m_map, m_layout, m_rng_tribe, context);
+		if (settlement.population > 0) {
+			if (tribe::Tribe* owner = find_tribe_in(std::span<tribe::Tribe>(m_tribes), settlement.owner);
+				owner != nullptr) {
+				const float center_qi = m_map.tile_at(settlement.center.x, settlement.center.y).qi;
+				const float qi_factor = 1.0f + std::clamp(center_qi, 0.0f, 100.0f) * 0.01f;
+				owner->faith_pool += static_cast<float>(settlement.population) * 0.01f * qi_factor;
+			}
+		}
 		if (report.starving > 0) {
 			// 饥荒事件是 step 4 死亡掷骰的输入（事件总线，见文件头说明）。
 			push_event(
@@ -1177,10 +1191,11 @@ void WorldSim::step_individuals() noexcept {
 				attr_value = static_cast<int16_t>(grown > 100 ? 100 : grown);
 			}
 		}
-		const int32_t lifespan = apply_per_mille_32(
-			static_cast<int32_t>(human_lifespan_years(human.id, m_config.seed)),
-			m_config.tuning.lifespan_mul
-		);
+		int32_t base_lifespan = static_cast<int32_t>(human_lifespan_years(human.id, m_config.seed));
+		if ((human.traits & agent::HumanTrait::LONGEVITY) != 0u) {
+			base_lifespan += 15;
+		}
+		const int32_t lifespan = apply_per_mille_32(base_lifespan, m_config.tuning.lifespan_mul);
 		if (human.age_years >= static_cast<uint16_t>(lifespan)) {
 			kill_human(human, m_settlements, m_events, m_tick, m_deaths);
 		}
@@ -1250,6 +1265,35 @@ void WorldSim::step_individuals() noexcept {
 		if (tile_is_land(m_map, next)) {
 			human.pos = next;
 		}
+		if (human.pos.x >= 0 && human.pos.y >= 0 &&
+			static_cast<uint32_t>(human.pos.x) < m_map.width() &&
+			static_cast<uint32_t>(human.pos.y) < m_map.height()) {
+			const world::MapTile& current_tile = m_map.tile_at(human.pos.x, human.pos.y);
+			if ((current_tile.surface_flags & world::SurfaceFlag::SPIRIT_VEIN) != 0u) {
+				const uint32_t tile_index =
+					static_cast<uint32_t>(human.pos.y) * m_map.width() + static_cast<uint32_t>(human.pos.x);
+				const uint64_t key =
+					(static_cast<uint64_t>(human.tribe.raw()) << 32) | static_cast<uint64_t>(tile_index);
+				if (std::ranges::find(m_discovered_veins, key) == m_discovered_veins.end()) {
+					m_discovered_veins.push_back(key);
+					if (tribe::Tribe* owner = find_tribe_in(std::span<tribe::Tribe>(m_tribes), human.tribe);
+						owner != nullptr) {
+						owner->faith_pool += 5.0f;
+					}
+					push_event(
+						m_events,
+						EventKind::SpiritVeinDiscovered,
+						m_tick,
+						EntityRef::human(human.id),
+						human.pos,
+						human.tribe,
+						human.settlement,
+						0,
+						0
+					);
+				}
+			}
+		}
 	}
 
 	// 4e) 出生：住房有余量时，每聚落每 tick 概率 = 人口 × 2‰。
@@ -1268,14 +1312,55 @@ void WorldSim::step_individuals() noexcept {
 		if (!m_rng_agent.chance_per_mille(chance)) {
 			continue;
 		}
+		const agent::Human* parent = nullptr;
+		for (const agent::Human& candidate : m_humans) {
+			if (!candidate.alive || candidate.settlement != settlement.id) {
+				continue;
+			}
+			if (candidate.age_years >= 16u && candidate.sex == agent::Sex::Female) {
+				parent = &candidate;
+				break;
+			}
+			if (parent == nullptr) {
+				parent = &candidate;
+			}
+		}
 		const data::Bloodline bloodline =
 			data::domain_def(m_layout.domain_at(settlement.center)).innate_bloodline;
 		agent::Human child =
 			make_human(settlement.id, settlement.owner, settlement.center, bloodline, m_rng_agent);
-		// 新生儿：年龄归零（六维沿用 make_human 的成人随机区间是 P1.7 的简化，
-		// 成长曲线留到 P5 血脉/代际系统）。
+		// 新生儿：年龄归零、代数继承父母 +1，并继承/变异先天特质。
 		child.age_years = 0;
 		child.age_days = 0;
+		child.generation = parent != nullptr
+			? static_cast<uint16_t>(std::min<uint32_t>(0xFFFFu, static_cast<uint32_t>(parent->generation) + 1u))
+			: 1u;
+		if (parent != nullptr && parent->traits != agent::HumanTrait::NONE) {
+			for (uint32_t bit_idx = 0; bit_idx < agent::HumanTrait::TRAIT_COUNT; ++bit_idx) {
+				const uint32_t bit = 1u << bit_idx;
+				if ((parent->traits & bit) != 0u && m_rng_agent.chance_per_mille(500)) {
+					child.traits |= bit;
+				}
+			}
+		}
+		if (m_rng_agent.chance_per_mille(80)) {
+			const uint32_t bit =
+				1u << static_cast<uint32_t>(m_rng_agent.range(0, static_cast<int32_t>(agent::HumanTrait::TRAIT_COUNT - 1u)));
+			if ((child.traits & bit) == 0u) {
+				child.traits |= bit;
+				push_event(
+					m_events,
+					EventKind::TraitMutated,
+					m_tick,
+					EntityRef::human(child.id),
+					settlement.center,
+					settlement.owner,
+					settlement.id,
+					static_cast<int32_t>(bit),
+					static_cast<int32_t>(child.generation)
+				);
+			}
+		}
 		child.hp = agent::human_stats(child).max_hp;
 		push_event(
 			m_events,
@@ -2417,12 +2502,17 @@ SimStats WorldSim::stats() const noexcept {
 	SimStats stats{};
 	stats.tick = m_tick;
 	uint32_t humans = 0;
+	uint16_t max_generation = 0;
 	for (const agent::Human& human : m_humans) {
 		if (human.alive) {
 			++humans;
+			if (human.generation > max_generation) {
+				max_generation = human.generation;
+			}
 		}
 	}
 	stats.humans = humans;
+	stats.max_generation = max_generation;
 	uint32_t beasts = 0;
 	for (const agent::Beast& beast : m_beasts.beasts) {
 		if (beast.alive) {
@@ -2448,6 +2538,11 @@ SimStats WorldSim::stats() const noexcept {
 		stats.tech_mask_player = player->tech_mask;
 		stats.prestige_player = player->prestige;
 	}
+	float faith_total = 0.0f;
+	for (const tribe::Tribe& tribe_item : m_tribes) {
+		faith_total += tribe_item.faith_pool;
+	}
+	stats.faith_total = faith_total;
 	return stats;
 }
 
@@ -2657,6 +2752,7 @@ uint64_t WorldSim::state_hash() const noexcept {
 		hasher.i32(human.pos.y);
 		hasher.u16(human.age_years);
 		hasher.u16(human.age_days);
+		hasher.u16(human.generation);
 		hasher.u8(static_cast<uint8_t>(human.sex));
 		for (const int16_t value : human.attrs.values) {
 			hasher.value<int16_t>(value);
@@ -2670,6 +2766,7 @@ uint64_t WorldSim::state_hash() const noexcept {
 		hasher.i32(human.hp);
 		hasher.u8(static_cast<uint8_t>(human.health));
 		hasher.u16(human.injury_days);
+		hasher.u32(human.traits);
 		for (const uint8_t proficiency : human.proficiency) {
 			hasher.u8(proficiency);
 		}
@@ -2752,12 +2849,15 @@ uint64_t WorldSim::state_hash() const noexcept {
 		hasher.float_bits(tribe_item.research_progress);
 		hasher.u8(static_cast<uint8_t>(tribe_item.focus));
 		hasher.float_bits(tribe_item.prestige);
+		hasher.float_bits(tribe_item.faith_pool);
 		hasher.value<int16_t>(tribe_item.fate_points);
+		hasher.u16(tribe_item.totem_id);
 		hasher.u64(static_cast<uint64_t>(tribe_item.settlements.size()));
 		for (const SettlementId settlement_id : tribe_item.settlements) {
 			hasher.u32(settlement_id.raw());
 		}
 	}
+	hasher.u64(static_cast<uint64_t>(m_discovered_veins.size()));
 
 	// --- 天道：聚灵 / 天罚 ---
 	hasher.u64(static_cast<uint64_t>(m_heaven.next_surge_tick));

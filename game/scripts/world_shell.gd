@@ -3,6 +3,7 @@ extends Control
 ## P4.2 会把中部替换成 MultiMesh 大地图渲染；这里保留顶部条 / 事件 / 底部推演按钮。
 
 const Assets := preload("res://scripts/asset_manifest.gd")
+const InkTheme := preload("res://scripts/ui_theme.gd")
 const RunCfg := preload("res://scripts/run_config.gd")
 const Glossary := preload("res://scripts/tutorial/glossary_data.gd")
 const WORLD_MAP_SCENE := preload("res://scenes/world_map.tscn")
@@ -57,10 +58,12 @@ const EVENT_NAMES := {
 	23: "地块改良",
 	24: "科技习得",
 	25: "灵感乍现",
+	26: "发现灵脉",
 	30: "新生",
 	31: "死亡",
 	32: "饥荒",
 	33: "受伤",
+	34: "特质变异",
 	40: "先遣队组建",
 	41: "先遣队抵达",
 	42: "先遣队定居",
@@ -70,8 +73,14 @@ const EVENT_NAMES := {
 }
 
 const AUTO_STEP_INTERVAL := 0.5
-const MAX_LOG_LINES := 5          # 天机纪事可见区：最近 5 条
+const MAX_LOG_LINES := 4          # 天机纪事可见区：最近 4 条
 const MAX_LOG_HISTORY := 30       # 滚动历史：最多保留 30 条
+const SOLAR_TERMS := [
+	"立春", "雨水", "惊蛰", "春分", "清明", "谷雨",
+	"立夏", "小满", "芒种", "夏至", "小暑", "大暑",
+	"立秋", "处暑", "白露", "秋分", "寒露", "霜降",
+	"立冬", "小雪", "大雪", "冬至", "小寒", "大寒",
+]
 
 var _world = null
 var _map_view = null
@@ -79,10 +88,14 @@ var _paused := false
 var _playing := false
 var _sim_speed := 1
 var _auto_accum := 0.0
+var _overlay_mode := 0
+var _events_collapsed := false
+var _map_press_pos := Vector2.ZERO
+var _map_pressing_left := false
 var _tutorial_highlight: Control = null
 var _tutorial_checklist: Control = null
 var _tutorial_modal: Control = null
-## 天机纪事历史（[{ "kind": int, "text": String }]，旧 → 新；渲染时倒序取最近 5 条）。
+## 天机纪事历史（[{ "kind": int, "text": String }]，旧 → 新；渲染时倒序取最近 4 条）。
 var _chronicle: Array = []
 var _run_summary := ""
 
@@ -93,40 +106,55 @@ var _panel_id := ""
 var _tactics: Control = null
 
 @onready var _background: ColorRect = $Background
-@onready var _topbar: PanelContainer = $Margin/Layout/TopBar
-@onready var _date_label: Label = $Margin/Layout/TopBar/TopHBox/DateLabel
-@onready var _pop_label: Label = $Margin/Layout/TopBar/TopHBox/PopLabel
-@onready var _res_label: Label = $Margin/Layout/TopBar/TopHBox/ResourceLabel
-@onready var _fate_label: Label = $Margin/Layout/TopBar/TopHBox/FateLabel
-@onready var _hash_label: Label = $Margin/Layout/TopBar/TopHBox/HashLabel
-@onready var _map_info: Label = $Margin/Layout/Body/StatsPanel/StatsVBox/MapInfoLabel
-@onready var _run_info: Label = $Margin/Layout/Body/StatsPanel/StatsVBox/RunInfoLabel
-@onready var _map_panel: PanelContainer = $Margin/Layout/Body/MapPanel
-@onready var _map_host: SubViewport = $Margin/Layout/Body/MapPanel/MapViewportContainer/SubViewport
-@onready var _event_panel: PanelContainer = $Margin/Layout/Body/EventPanel
-@onready var _event_title: Label = $Margin/Layout/Body/EventPanel/EventVBox/EventTitle
-@onready var _event_log: Label = $Margin/Layout/Body/EventPanel/EventVBox/EventLogLabel
-@onready var _event_rich: RichTextLabel = $Margin/Layout/Body/EventPanel/EventVBox/EventRichLog
-@onready var _event_divider: TextureRect = $Margin/Layout/Body/EventPanel/EventVBox/EventDivider
-@onready var _step30_btn: Button = $Margin/Layout/Footer/Step30Button
-@onready var _step1_btn: Button = $Margin/Layout/Footer/Step1Button
-@onready var _speed_controls: HBoxContainer = $Margin/Layout/Footer/SpeedControls
-@onready var _pause_btn: Button = $Margin/Layout/Footer/SpeedControls/PauseButton
-@onready var _speed_1x_btn: Button = $Margin/Layout/Footer/SpeedControls/Speed1xButton
-@onready var _speed_2x_btn: Button = $Margin/Layout/Footer/SpeedControls/Speed2xButton
-@onready var _speed_4x_btn: Button = $Margin/Layout/Footer/SpeedControls/Speed4xButton
-@onready var _back_btn: Button = $Margin/Layout/Footer/BackButton
-@onready var _tactics_btn: Button = $Margin/Layout/PanelBar/TacticsButton
-@onready var _status: Label = $Margin/Layout/Footer/StatusLabel
+@onready var _topbar: PanelContainer = $HudOverlay/TopBar
+@onready var _date_label: Label = $HudOverlay/TopBar/TopHBox/DateLabel
+@onready var _pop_label: Label = $HudOverlay/TopBar/TopHBox/PopLabel
+@onready var _res_label: Label = $HudOverlay/TopBar/TopHBox/ResourceLabel
+@onready var _fate_label: Label = $HudOverlay/TopBar/TopHBox/FateLabel
+@onready var _faith_label: Label = $HudOverlay/TopBar/TopHBox/FaithLabel
+@onready var _stats_panel: PanelContainer = $HudOverlay/StatsPanel
+@onready var _hash_label: Label = $HudOverlay/StatsPanel/StatsVBox/HashLabel
+@onready var _map_info: Label = $HudOverlay/StatsPanel/StatsVBox/MapInfoLabel
+@onready var _run_info: Label = $HudOverlay/StatsPanel/StatsVBox/RunInfoLabel
+@onready var _inspector_card: PanelContainer = $HudOverlay/InspectorCard
+@onready var _inspector_title: Label = $HudOverlay/InspectorCard/InspectorVBox/InspectorHeader/InspectorTitle
+@onready var _inspector_close_btn: Button = $HudOverlay/InspectorCard/InspectorVBox/InspectorHeader/InspectorCloseButton
+@onready var _inspector_body: RichTextLabel = $HudOverlay/InspectorCard/InspectorVBox/InspectorBody
+@onready var _inspect_cmd_btn: Button = $HudOverlay/InspectorCard/InspectorVBox/InspectorActions/InspectCommandBtn
+@onready var _inspect_van_btn: Button = $HudOverlay/InspectorCard/InspectorVBox/InspectorActions/InspectVanguardBtn
+@onready var _map_panel: PanelContainer = $MapPanel
+@onready var _map_viewport_container: SubViewportContainer = $MapPanel/MapViewportContainer
+@onready var _map_host: SubViewport = $MapPanel/MapViewportContainer/SubViewport
+@onready var _event_panel: PanelContainer = $HudOverlay/EventPanel
+@onready var _event_title: Label = $HudOverlay/EventPanel/EventVBox/EventHeader/EventTitle
+@onready var _event_toggle_btn: Button = $HudOverlay/EventPanel/EventVBox/EventHeader/EventToggleButton
+@onready var _event_log: Label = $HudOverlay/EventPanel/EventVBox/EventLogLabel
+@onready var _event_rich: RichTextLabel = $HudOverlay/EventPanel/EventVBox/EventRichLog
+@onready var _event_divider: TextureRect = $HudOverlay/EventPanel/EventVBox/EventDivider
+@onready var _filter_bar: PanelContainer = $HudOverlay/OverlayFilterBar
+@onready var _filter_std_btn: Button = $HudOverlay/OverlayFilterBar/FilterHBox/FilterStdButton
+@onready var _filter_qi_btn: Button = $HudOverlay/OverlayFilterBar/FilterHBox/FilterQiButton
+@onready var _filter_blight_btn: Button = $HudOverlay/OverlayFilterBar/FilterHBox/FilterBlightButton
+@onready var _dock_panel: PanelContainer = $HudOverlay/PanelBar
+@onready var _step30_btn: Button = $HudOverlay/TopBar/TopHBox/Step30Button
+@onready var _step1_btn: Button = $HudOverlay/TopBar/TopHBox/Step1Button
+@onready var _speed_controls: HBoxContainer = $HudOverlay/TopBar/TopHBox/SpeedControls
+@onready var _pause_btn: Button = $HudOverlay/TopBar/TopHBox/SpeedControls/PauseButton
+@onready var _speed_1x_btn: Button = $HudOverlay/TopBar/TopHBox/SpeedControls/Speed1xButton
+@onready var _speed_2x_btn: Button = $HudOverlay/TopBar/TopHBox/SpeedControls/Speed2xButton
+@onready var _speed_4x_btn: Button = $HudOverlay/TopBar/TopHBox/SpeedControls/Speed4xButton
+@onready var _back_btn: Button = $HudOverlay/TopBar/TopHBox/BackButton
+@onready var _tactics_btn: Button = $HudOverlay/PanelBar/DockHBox/TacticsButton
+@onready var _status: Label = $HudOverlay/StatusLabel
 @onready var _error_dialog: AcceptDialog = $ErrorDialog
 @onready var _panel_layer: CanvasLayer = $PanelLayer
 @onready var _tutorial_layer: CanvasLayer = $TutorialLayer
 @onready var _panel_buttons := {
-	"command": $Margin/Layout/PanelBar/CommandDockButton,
-	"tech": $Margin/Layout/PanelBar/TechPanelButton,
-	"forge": $Margin/Layout/PanelBar/ForgePanelButton,
-	"bestiary": $Margin/Layout/PanelBar/BestiaryPanelButton,
-	"vanguard": $Margin/Layout/PanelBar/VanguardPanelButton,
+	"command": $HudOverlay/PanelBar/DockHBox/CommandDockButton,
+	"tech": $HudOverlay/PanelBar/DockHBox/TechPanelButton,
+	"forge": $HudOverlay/PanelBar/DockHBox/ForgePanelButton,
+	"bestiary": $HudOverlay/PanelBar/DockHBox/BestiaryPanelButton,
+	"vanguard": $HudOverlay/PanelBar/DockHBox/VanguardPanelButton,
 }
 
 var _sb_side: StyleBox = null
@@ -243,11 +271,21 @@ func _install_theme() -> void:
 
 
 func _cache_styles() -> void:
-	_sb_side = _make_side_style()
-	_sb_map = _make_map_style()
-	_sb_topbar = _make_texture_style("bar_top_hud", Vector4(40, 8, 40, 8), Vector2(22, 10))
-	_sb_btn_normal = _make_texture_style("btn_ink_normal", Vector4(30, 14, 30, 14), Vector2(16, 6))
-	_sb_btn_active = _make_texture_style("btn_ink_active", Vector4(30, 14, 30, 14), Vector2(16, 6))
+	_sb_side = InkTheme.make_panel_style(14.0, 12.0, 6)
+	_sb_map = StyleBoxEmpty.new()
+	_sb_topbar = InkTheme.make_topbar_style()
+	_sb_btn_normal = InkTheme._make_btn_flat_style(
+		Color("#181C21", 0.85),
+		Color(GOLD.r, GOLD.g, GOLD.b, 0.45),
+		10.0,
+		4.0
+	)
+	_sb_btn_active = InkTheme._make_btn_flat_style(
+		Color("#232931", 0.95),
+		Color(GOLD.r, GOLD.g, GOLD.b, 1.0),
+		10.0,
+		4.0
+	)
 	_sb_btn_disabled = _make_disabled_style(_sb_btn_normal)
 	_sb_focus = _make_focus_style()
 
@@ -364,29 +402,39 @@ func _apply_styles() -> void:
 	_background.color = Color(0.045, 0.055, 0.065, 1.0)
 	_topbar.add_theme_stylebox_override("panel", _sb_topbar)
 	_event_panel.add_theme_stylebox_override("panel", _sb_side)
-	$Margin/Layout/Body/StatsPanel.add_theme_stylebox_override("panel", _sb_side)
+	_stats_panel.add_theme_stylebox_override("panel", _sb_side)
+	_inspector_card.add_theme_stylebox_override("panel", _sb_side)
+	_filter_bar.add_theme_stylebox_override("panel", InkTheme.make_panel_style(8.0, 6.0, 8))
+	_dock_panel.add_theme_stylebox_override("panel", InkTheme.make_dock_style())
 	_map_panel.add_theme_stylebox_override("panel", _sb_map)
 
-	for label in [_date_label, _pop_label, _res_label, _fate_label]:
-		label.add_theme_font_size_override("font_size", 16)
+	for label in [_pop_label, _res_label]:
+		label.add_theme_font_size_override("font_size", 14)
 		label.add_theme_color_override("font_color", PAPER)
+	_date_label.add_theme_font_size_override("font_size", 15)
 	_date_label.add_theme_color_override("font_color", GOLD)
+	_fate_label.add_theme_font_size_override("font_size", 14)
+	_fate_label.add_theme_color_override("font_color", JADE)
+	_faith_label.add_theme_font_size_override("font_size", 14)
+	_faith_label.add_theme_color_override("font_color", GOLD)
 	_hash_label.add_theme_font_size_override("font_size", 11)
 	_hash_label.add_theme_color_override("font_color", SMOKE)
-	_map_info.add_theme_font_size_override("font_size", 17)
+	_map_info.add_theme_font_size_override("font_size", 13)
 	_map_info.add_theme_color_override("font_color", PAPER)
-	_run_info.add_theme_font_size_override("font_size", 13)
+	_run_info.add_theme_font_size_override("font_size", 12)
 	_run_info.add_theme_color_override("font_color", SMOKE)
 	_run_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_event_log.add_theme_font_size_override("font_size", 13)
+	_inspector_body.add_theme_font_size_override("normal_font_size", 13)
+	_inspector_body.add_theme_color_override("default_color", PAPER)
+	_event_log.add_theme_font_size_override("font_size", 12)
 	_event_log.add_theme_color_override("font_color", PAPER)
 	_event_log.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	# 天机纪事富文本（按 kind 着色）：字体 / 底色跟随主题。
-	_event_rich.add_theme_font_size_override("normal_font_size", 13)
-	_event_rich.add_theme_font_size_override("bold_font_size", 13)
+	_event_rich.add_theme_font_size_override("normal_font_size", 12)
+	_event_rich.add_theme_font_size_override("bold_font_size", 12)
 	_event_rich.add_theme_color_override("default_color", PAPER)
 	_event_rich.add_theme_constant_override("line_separation", 4)
-	_status.add_theme_font_size_override("font_size", 12)
+	_status.add_theme_font_size_override("font_size", 11)
 	_status.add_theme_color_override("font_color", SMOKE)
 
 	var divider := _texture_or_null("deco_gold_divider")
@@ -394,13 +442,17 @@ func _apply_styles() -> void:
 		_event_divider.hide()
 	else:
 		_event_divider.texture = divider
-		_event_divider.custom_minimum_size = Vector2(0, 16)
+		_event_divider.custom_minimum_size = Vector2(0, 8)
 		_event_divider.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		_event_divider.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 
 
 func _wire_buttons() -> void:
-	for button in [_step30_btn, _step1_btn, _pause_btn, _speed_1x_btn, _speed_2x_btn, _speed_4x_btn, _back_btn]:
+	for button in [
+		_step30_btn, _step1_btn, _pause_btn, _speed_1x_btn, _speed_2x_btn, _speed_4x_btn, _back_btn,
+		_filter_std_btn, _filter_qi_btn, _filter_blight_btn,
+		_event_toggle_btn, _inspector_close_btn, _inspect_cmd_btn, _inspect_van_btn
+	]:
 		_apply_button_skin(button as Button)
 	for id in _panel_buttons.keys():
 		var panel_button: Button = _panel_buttons[id]
@@ -408,12 +460,12 @@ func _wire_buttons() -> void:
 		panel_button.pressed.connect(_on_panel_button.bind(String(id)))
 	# P4.5 演武场：唯一入口，用鎏金主按钮样式强调。
 	_apply_button_skin(_tactics_btn, true)
-	_tactics_btn.text = "演武场"
+	_tactics_btn.text = "演武 [F6]"
 	_tactics_btn.pressed.connect(_on_tactics)
-	_step30_btn.text = "推进 30 天"
-	_step1_btn.text = "推进 1 天"
-	_pause_btn.text = "暂停"
-	_back_btn.text = "返回菜单"
+	_step30_btn.text = "+30天"
+	_step1_btn.text = "+1天"
+	_pause_btn.text = "⏸"
+	_back_btn.text = "⚙ 菜单"
 	_step30_btn.pressed.connect(_on_step_30)
 	_step1_btn.pressed.connect(_on_step_1)
 	_pause_btn.pressed.connect(_on_pause)
@@ -422,6 +474,14 @@ func _wire_buttons() -> void:
 	_speed_4x_btn.pressed.connect(func() -> void: set_sim_speed(4, true))
 	_back_btn.pressed.connect(_on_back)
 	_error_dialog.confirmed.connect(_on_back)
+	_filter_std_btn.pressed.connect(func() -> void: _set_overlay_mode(0))
+	_filter_qi_btn.pressed.connect(func() -> void: _set_overlay_mode(1))
+	_filter_blight_btn.pressed.connect(func() -> void: _set_overlay_mode(2))
+	_event_toggle_btn.pressed.connect(_on_toggle_events)
+	_inspector_close_btn.pressed.connect(func() -> void: _inspector_card.visible = false)
+	_inspect_cmd_btn.pressed.connect(func() -> void: open_panel("command"))
+	_inspect_van_btn.pressed.connect(func() -> void: open_panel("vanguard"))
+	_map_viewport_container.gui_input.connect(_on_map_gui_input)
 
 
 # ---------------------------------------------------------------------------
@@ -580,6 +640,14 @@ func _refresh_map() -> void:
 		return
 	_map_view.set_overlay_events(_world.events())
 	_map_view.refresh()
+	if _overlay_mode != 0 and _map_view.has_method("set_strategic_overlay"):
+		var snap: Dictionary = _world.snapshot()
+		_map_view.set_strategic_overlay(
+			_overlay_mode,
+			_world.get_map_overlay_bytes(),
+			int(snap.get("width", 0)),
+			int(snap.get("height", 0))
+		)
 
 
 func _append_events() -> void:
@@ -668,12 +736,38 @@ func _refresh_all() -> void:
 func _refresh_topbar() -> void:
 	var stats: Dictionary = _world.stats()
 	var tick := int(stats.get("tick", 0))
-	_date_label.text = "第 %d 天" % (tick + 1)
-	_pop_label.text = "人口 %d" % int(stats.get("player_population", 0))
-	_res_label.text = "粮 %d · 木 %d · 石 %d（全图）" % [
-		int(stats.get("grain", 0)), int(stats.get("wood", 0)), int(stats.get("stone", 0)),
+	var year_num := (tick / 360) + 1
+	var day_in_year := (tick % 360) + 1
+	var term_idx := clampi((day_in_year - 1) / 15, 0, SOLAR_TERMS.size() - 1)
+	var term_name := String(SOLAR_TERMS[term_idx])
+	_date_label.text = "大荒第 %d 年 · 第 %d 天 · %s" % [year_num, day_in_year, term_name]
+	_date_label.tooltip_text = "累计推演 %d 天 · 最高代数 %d 代" % [tick + 1, int(stats.get("max_generation", 1))]
+
+	var player_pop := int(stats.get("player_population", 0))
+	var total_humans := int(stats.get("humans", 0))
+	_pop_label.text = "👥 %d" % player_pop
+	_pop_label.tooltip_text = "玩家部族人口 %d · 天下人族总计 %d · 最高代数 %d" % [
+		player_pop, total_humans, int(stats.get("max_generation", 1))
 	]
-	_fate_label.text = "气运 %d" % int(stats.get("fate_points", 0))
+
+	var grain := int(stats.get("grain", 0))
+	var wood := int(stats.get("wood", 0))
+	var stone := int(stats.get("stone", 0))
+	_res_label.text = "🌾 %d   🪵 %d   🪨 %d" % [grain, wood, stone]
+	_res_label.tooltip_text = "全图总储量：粮食 %d · 木材 %d · 石料 %d · 矿石 %d" % [
+		grain, wood, stone, int(stats.get("ore", 0))
+	]
+
+	var fate := int(stats.get("fate_points", 0))
+	_fate_label.text = "☯ %d" % fate
+	_fate_label.tooltip_text = "天命气运点数：%d" % fate
+
+	var faith := int(round(float(stats.get("faith_player", 0.0))))
+	_faith_label.text = "✨ %d" % faith
+	_faith_label.tooltip_text = "部族香火本源：%d（天下总计 %d）" % [
+		faith, int(round(float(stats.get("faith_total", 0.0))))
+	]
+
 	_hash_label.text = "hash %d" % int(stats.get("state_hash", 0))
 
 
@@ -721,13 +815,13 @@ func get_sim_speed() -> int:
 func set_sim_speed(speed: int, from_user: bool = true) -> void:
 	if speed <= 0:
 		_paused = true
-		_pause_btn.text = "继续"
-		_set_status("已暂停自动推演。", SMOKE)
+		_pause_btn.text = "▶"
+		_set_status("已暂停推演", SMOKE)
 	else:
 		_paused = false
 		_sim_speed = speed
-		_pause_btn.text = "暂停"
-		_set_status("继续自动推演（%d× 速）。" % _sim_speed, SMOKE)
+		_pause_btn.text = "⏸"
+		_set_status("推演中 · %d×" % _sim_speed, SMOKE)
 	_sync_speed_buttons()
 	if from_user:
 		var mgr := get_node_or_null("/root/TutorialManager")
@@ -817,3 +911,166 @@ func _fail(message: String) -> void:
 	_set_status(message, CINNABAR)
 	_error_dialog.dialog_text = message
 	_error_dialog.popup_centered()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not (event is InputEventKey):
+		return
+	var key := event as InputEventKey
+	if not key.pressed or key.echo:
+		return
+	match key.keycode:
+		KEY_F1:
+			_on_panel_button("command")
+			get_viewport().set_input_as_handled()
+		KEY_F2:
+			_on_panel_button("tech")
+			get_viewport().set_input_as_handled()
+		KEY_F3:
+			_on_panel_button("forge")
+			get_viewport().set_input_as_handled()
+		KEY_F4:
+			_on_panel_button("vanguard")
+			get_viewport().set_input_as_handled()
+		KEY_F5:
+			_on_panel_button("bestiary")
+			get_viewport().set_input_as_handled()
+		KEY_F6:
+			_on_tactics()
+			get_viewport().set_input_as_handled()
+		KEY_F12:
+			_stats_panel.visible = not _stats_panel.visible
+			if _stats_panel.visible:
+				_inspector_card.visible = false
+			get_viewport().set_input_as_handled()
+		KEY_SPACE:
+			if _panel == null and _tactics == null:
+				_on_pause()
+				get_viewport().set_input_as_handled()
+		KEY_ESCAPE:
+			if _panel != null:
+				close_panel()
+				get_viewport().set_input_as_handled()
+			elif _inspector_card.visible:
+				_inspector_card.visible = false
+				get_viewport().set_input_as_handled()
+
+
+func _set_overlay_mode(mode: int) -> void:
+	_overlay_mode = mode
+	_filter_std_btn.set_pressed_no_signal(mode == 0)
+	_filter_qi_btn.set_pressed_no_signal(mode == 1)
+	_filter_blight_btn.set_pressed_no_signal(mode == 2)
+	if _world == null or _map_view == null:
+		return
+	if _map_view.has_method("set_strategic_overlay"):
+		var snap: Dictionary = _world.snapshot()
+		_map_view.set_strategic_overlay(
+			mode,
+			_world.get_map_overlay_bytes(),
+			int(snap.get("width", 0)),
+			int(snap.get("height", 0))
+		)
+
+
+func _on_toggle_events() -> void:
+	_events_collapsed = not _events_collapsed
+	_event_rich.visible = not _events_collapsed
+	_event_divider.visible = not _events_collapsed
+	_event_toggle_btn.text = "展开" if _events_collapsed else "收起"
+	if _events_collapsed:
+		_event_panel.offset_top = -114.0
+	else:
+		_event_panel.offset_top = -248.0
+
+
+func _on_map_gui_input(event: InputEvent) -> void:
+	if _world == null or _map_view == null:
+		return
+	if not (event is InputEventMouseButton):
+		return
+	var btn := event as InputEventMouseButton
+	if btn.button_index != MOUSE_BUTTON_LEFT:
+		return
+	if btn.pressed:
+		_map_pressing_left = true
+		_map_press_pos = btn.position
+	elif _map_pressing_left:
+		_map_pressing_left = false
+		if btn.position.distance_to(_map_press_pos) < 6.0:
+			var cam = _map_view.camera()
+			if cam != null and cam.has_method("screen_to_tile"):
+				var tile_pos: Vector2 = cam.screen_to_tile(btn.position, _map_viewport_container.size)
+				_show_inspector(tile_pos.x, tile_pos.y)
+
+
+func _show_inspector(tile_x: float, tile_y: float) -> void:
+	if _world == null or not _world.has_method("query_entity_or_tribe_at"):
+		return
+	var info: Dictionary = _world.query_entity_or_tribe_at(tile_x, tile_y)
+	if info.is_empty():
+		return
+	var kind := String(info.get("kind", "tile"))
+	match kind:
+		"settlement":
+			var cap_tag := "[color=#D4B475]【主城】[/color]" if bool(info.get("is_capital", false)) else "[color=#4EA88F]【分据点】[/color]"
+			_inspector_title.text = "聚落 #%d" % int(info.get("id", 0))
+			_inspector_body.text = "%s\n所属部落：%d\n坐标：(%d, %d)\n常住人口：%d\n领土半径：%d 格" % [
+				cap_tag,
+				int(info.get("tribe", 0)),
+				int(info.get("x", 0)),
+				int(info.get("y", 0)),
+				int(info.get("population", 0)),
+				int(info.get("territory_radius", 1)),
+			]
+			_inspect_cmd_btn.visible = true
+			_inspect_van_btn.visible = true
+		"human":
+			var traits_mask := int(info.get("traits", 0))
+			var trait_tags: Array = []
+			if (traits_mask & 1) != 0: trait_tags.append("[color=#4EA88F]【耐瘴】[/color]")
+			if (traits_mask & 2) != 0: trait_tags.append("[color=#C84B31]【神力】[/color]")
+			if (traits_mask & 4) != 0: trait_tags.append("[color=#D4B475]【长寿】[/color]")
+			if (traits_mask & 8) != 0: trait_tags.append("[color=#4EA88F]【灵慧】[/color]")
+			if (traits_mask & 16) != 0: trait_tags.append("[color=#D4B475]【神行】[/color]")
+			if (traits_mask & 32) != 0: trait_tags.append("[color=#F0EBE1]【道心】[/color]")
+			var trait_line := " ".join(trait_tags) if not trait_tags.is_empty() else "[color=#9BA0A6]凡胎[/color]"
+			_inspector_title.text = "族人 #%d · 第 %d 代" % [int(info.get("id", 0)), int(info.get("generation", 1))]
+			_inspector_body.text = "所属聚落：%d · 部落：%d\n年岁：%d 岁 · 气血：%d\n特质：%s" % [
+				int(info.get("settlement", 0)),
+				int(info.get("tribe", 0)),
+				int(info.get("age_years", 0)),
+				int(info.get("hp", 0)),
+				trait_line,
+			]
+			_inspect_cmd_btn.visible = true
+			_inspect_van_btn.visible = false
+		"beast":
+			_inspector_title.text = "山海异兽 #%d" % int(info.get("id", 0))
+			_inspector_body.text = "[color=#C84B31]【凶兽】[/color] 物种编号：%d\n坐标：(%d, %d)\n气血：%d / %d\n寿元：%d 年" % [
+				int(info.get("species", 0)),
+				int(info.get("x", 0)),
+				int(info.get("y", 0)),
+				int(info.get("hp", 0)),
+				int(info.get("hp_max", 0)),
+				int(info.get("age_years", 0)),
+			]
+			_inspect_cmd_btn.visible = false
+			_inspect_van_btn.visible = false
+		_:
+			var flags := int(info.get("surface_flags", 0))
+			var flag_note := ""
+			if (flags & 1) != 0: flag_note += " [color=#4EA88F]【灵脉】[/color]"
+			if (flags & 2) != 0: flag_note += " [color=#C84B31]【煞气裂隙】[/color]"
+			_inspector_title.text = "地貌 (%d, %d)" % [int(info.get("x", 0)), int(info.get("y", 0))]
+			_inspector_body.text = "灵气：%.1f · 煞气：%.1f\n草食：%.1f · 肉食：%.1f%s" % [
+				float(info.get("qi", 0.0)),
+				float(info.get("blight", 0.0)),
+				float(info.get("herb_food", 0.0)),
+				float(info.get("meat_food", 0.0)),
+				"\n" + flag_note if not flag_note.is_empty() else "",
+			]
+			_inspect_cmd_btn.visible = false
+			_inspect_van_btn.visible = true
+	_stats_panel.visible = false
+	_inspector_card.visible = true

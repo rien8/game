@@ -41,12 +41,14 @@ enum class EventKind : uint8_t {
 	ImprovementBuilt = 23,
 	TechResearched = 24,
 	EurekaTriggered = 25,
+	SpiritVeinDiscovered = 26,
 
 	// 个体生命周期
 	Birth = 30,
 	Death = 31,
 	Starvation = 32,
 	Injured = 33,
+	TraitMutated = 34,
 
 	// 扩张 / 指令
 	VanguardFormed = 40,

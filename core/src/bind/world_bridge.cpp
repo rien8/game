@@ -14,6 +14,7 @@
 
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/core/defs.hpp>
+#include <godot_cpp/variant/packed_byte_array.hpp>
 #include <godot_cpp/variant/packed_float32_array.hpp>
 #include <godot_cpp/variant/packed_int32_array.hpp>
 #include <godot_cpp/variant/variant.hpp>
@@ -672,10 +673,12 @@ godot::Dictionary DahuangWorld::stats() const {
 		// 玩家部落与聚落聚合（SimStats 只给全图存量，HUD 需要玩家口径）。
 		core::TribeId player_id{};
 		int64_t fate_points = 0;
+		double player_faith = 0.0;
 		for (const core::tribe::Tribe &tribe : world.tribes()) {
 			if (tribe.is_player) {
 				player_id = tribe.id;
 				fate_points = static_cast<int64_t>(tribe.fate_points);
+				player_faith = static_cast<double>(tribe.faith_pool);
 				break;
 			}
 		}
@@ -708,6 +711,10 @@ godot::Dictionary DahuangWorld::stats() const {
 		result["vanguards"] = static_cast<int64_t>(sim_stats.vanguards);
 		result["player_population"] = player_population;
 		result["fate_points"] = fate_points;
+		result["year"] = static_cast<int64_t>(sim_stats.tick / core::world::TICKS_PER_YEAR) + 1;
+		result["max_generation"] = static_cast<int64_t>(sim_stats.max_generation);
+		result["faith_total"] = static_cast<double>(sim_stats.faith_total);
+		result["faith_player"] = player_faith;
 		// domain 用实际抽中的出生域（random_domain 时 != create 入参）。
 		result["domain"] = static_cast<int64_t>(world.player_domain());
 		result["difficulty"] = static_cast<int64_t>(world.start_config().difficulty);
@@ -1417,6 +1424,268 @@ godot::String DahuangWorld::core_version() {
 }
 
 // ---------------------------------------------------------------------------
+// Phase 2 扩展契约（高频扁平缓冲 / 空间检视 / 便捷指令）
+// ---------------------------------------------------------------------------
+
+godot::Dictionary DahuangWorld::get_world_stats() const {
+	return stats();
+}
+
+godot::PackedByteArray DahuangWorld::get_map_overlay_bytes() const {
+	clear_error();
+	return guarded(godot::PackedByteArray{}, [&]() -> godot::PackedByteArray {
+		if (!m_world) {
+			set_error(bind::to_godot_string("get_map_overlay_bytes: world not created"));
+			return godot::PackedByteArray{};
+		}
+		const auto tiles = m_world->map().tiles();
+		const int64_t expected = static_cast<int64_t>(tiles.size()) * 4;
+		if (m_overlay_buffer.size() != expected) {
+			m_overlay_buffer.resize(expected);
+		}
+		if (expected > 0) {
+			uint8_t *dst = m_overlay_buffer.ptrw();
+			auto clamp_u8 = [](float v) noexcept -> uint8_t {
+				return static_cast<uint8_t>(std::clamp(v, 0.0f, 255.0f));
+			};
+			for (std::size_t i = 0; i < tiles.size(); ++i) {
+				const core::world::MapTile &tile = tiles[i];
+				dst[i * 4 + 0] = clamp_u8(tile.blight * 2.55f);
+				dst[i * 4 + 1] = clamp_u8(tile.qi * 2.55f);
+				dst[i * 4 + 2] = clamp_u8((tile.herb_food + tile.meat_food) * 0.5f * 2.55f);
+				dst[i * 4 + 3] = tile.surface_flags;
+			}
+		}
+		return m_overlay_buffer;
+	});
+}
+
+godot::PackedFloat32Array DahuangWorld::get_entity_render_data() const {
+	clear_error();
+	return guarded(godot::PackedFloat32Array{}, [&]() -> godot::PackedFloat32Array {
+		if (!m_world) {
+			set_error(bind::to_godot_string("get_entity_render_data: world not created"));
+			return godot::PackedFloat32Array{};
+		}
+		const auto humans = m_world->humans();
+		const auto beasts = m_world->beasts();
+		int64_t alive_count = 0;
+		for (const core::agent::Human &human : humans) {
+			if (human.alive) {
+				++alive_count;
+			}
+		}
+		for (const core::agent::Beast &beast : beasts) {
+			if (beast.alive) {
+				++alive_count;
+			}
+		}
+		const int64_t expected = alive_count * 4;
+		if (m_entity_render_buffer.size() != expected) {
+			m_entity_render_buffer.resize(expected);
+		}
+		if (expected > 0) {
+			float *dst = m_entity_render_buffer.ptrw();
+			int64_t out_idx = 0;
+			for (const core::agent::Human &human : humans) {
+				if (!human.alive) {
+					continue;
+				}
+				const uint32_t gen_clamped = std::min<uint32_t>(999u, static_cast<uint32_t>(human.generation));
+				dst[out_idx++] = static_cast<float>(human.pos.x);
+				dst[out_idx++] = static_cast<float>(human.pos.y);
+				dst[out_idx++] = static_cast<float>(static_cast<uint8_t>(human.intent.kind));
+				dst[out_idx++] = static_cast<float>(human.tribe.raw() * 1000u + gen_clamped);
+			}
+			for (const core::agent::Beast &beast : beasts) {
+				if (!beast.alive) {
+					continue;
+				}
+				const uint32_t hp_max = std::max<uint32_t>(1u, beast.hp_max);
+				dst[out_idx++] = static_cast<float>(beast.pos.x);
+				dst[out_idx++] = static_cast<float>(beast.pos.y);
+				dst[out_idx++] = -static_cast<float>(static_cast<uint8_t>(beast.species) + 1u);
+				dst[out_idx++] = static_cast<float>(beast.hp) / static_cast<float>(hp_max);
+			}
+		}
+		return m_entity_render_buffer;
+	});
+}
+
+godot::Dictionary DahuangWorld::query_entity_or_tribe_at(double p_world_x, double p_world_y) const {
+	clear_error();
+	return guarded(godot::Dictionary{}, [&]() -> godot::Dictionary {
+		godot::Dictionary result{};
+		if (!m_world) {
+			set_error(bind::to_godot_string("query_entity_or_tribe_at: world not created"));
+			return result;
+		}
+		constexpr double MAX_DIST_SQ = 6.25;
+
+		const core::tribe::Settlement *best_settlement = nullptr;
+		double best_dist_sq = MAX_DIST_SQ;
+		for (const core::tribe::Settlement &settlement : m_world->settlements()) {
+			const double dx = static_cast<double>(settlement.center.x) - p_world_x;
+			const double dy = static_cast<double>(settlement.center.y) - p_world_y;
+			const double d2 = dx * dx + dy * dy;
+			if (d2 <= best_dist_sq) {
+				best_dist_sq = d2;
+				best_settlement = &settlement;
+			}
+		}
+		if (best_settlement != nullptr) {
+			result["kind"] = godot::String::utf8("settlement");
+			result["id"] = static_cast<int64_t>(best_settlement->id.raw());
+			result["tribe"] = static_cast<int64_t>(best_settlement->owner.raw());
+			result["x"] = static_cast<int64_t>(best_settlement->center.x);
+			result["y"] = static_cast<int64_t>(best_settlement->center.y);
+			result["population"] = static_cast<int64_t>(best_settlement->population);
+			result["territory_radius"] = static_cast<int64_t>(best_settlement->territory_radius);
+			result["is_capital"] = best_settlement->is_capital;
+			return result;
+		}
+
+		const core::agent::Human *best_human = nullptr;
+		best_dist_sq = MAX_DIST_SQ;
+		for (const core::agent::Human &human : m_world->humans()) {
+			if (!human.alive) {
+				continue;
+			}
+			const double dx = static_cast<double>(human.pos.x) - p_world_x;
+			const double dy = static_cast<double>(human.pos.y) - p_world_y;
+			const double d2 = dx * dx + dy * dy;
+			if (d2 <= best_dist_sq) {
+				best_dist_sq = d2;
+				best_human = &human;
+			}
+		}
+		if (best_human != nullptr) {
+			result["kind"] = godot::String::utf8("human");
+			result["id"] = static_cast<int64_t>(best_human->id.raw());
+			result["tribe"] = static_cast<int64_t>(best_human->tribe.raw());
+			result["settlement"] = static_cast<int64_t>(best_human->settlement.raw());
+			result["x"] = static_cast<int64_t>(best_human->pos.x);
+			result["y"] = static_cast<int64_t>(best_human->pos.y);
+			result["hp"] = static_cast<int64_t>(best_human->hp);
+			result["age_years"] = static_cast<int64_t>(best_human->age_years);
+			result["generation"] = static_cast<int64_t>(best_human->generation);
+			result["traits"] = static_cast<int64_t>(best_human->traits);
+			result["intent"] = static_cast<int64_t>(best_human->intent.kind);
+			return result;
+		}
+
+		const core::agent::Beast *best_beast = nullptr;
+		best_dist_sq = MAX_DIST_SQ;
+		for (const core::agent::Beast &beast : m_world->beasts()) {
+			if (!beast.alive) {
+				continue;
+			}
+			const double dx = static_cast<double>(beast.pos.x) - p_world_x;
+			const double dy = static_cast<double>(beast.pos.y) - p_world_y;
+			const double d2 = dx * dx + dy * dy;
+			if (d2 <= best_dist_sq) {
+				best_dist_sq = d2;
+				best_beast = &beast;
+			}
+		}
+		if (best_beast != nullptr) {
+			result["kind"] = godot::String::utf8("beast");
+			result["id"] = static_cast<int64_t>(best_beast->id.raw());
+			result["species"] = static_cast<int64_t>(best_beast->species);
+			result["x"] = static_cast<int64_t>(best_beast->pos.x);
+			result["y"] = static_cast<int64_t>(best_beast->pos.y);
+			result["hp"] = static_cast<int64_t>(best_beast->hp);
+			result["hp_max"] = static_cast<int64_t>(best_beast->hp_max);
+			result["age_years"] = static_cast<int64_t>(best_beast->age_years);
+			return result;
+		}
+
+		const int32_t max_x = static_cast<int32_t>(m_world->map().width()) - 1;
+		const int32_t max_y = static_cast<int32_t>(m_world->map().height()) - 1;
+		const int32_t tx = std::clamp(static_cast<int32_t>(std::llround(p_world_x)), 0, std::max(0, max_x));
+		const int32_t ty = std::clamp(static_cast<int32_t>(std::llround(p_world_y)), 0, std::max(0, max_y));
+		const core::world::MapTile &tile = m_world->map().tile_at(tx, ty);
+		result["kind"] = godot::String::utf8("tile");
+		result["x"] = static_cast<int64_t>(tx);
+		result["y"] = static_cast<int64_t>(ty);
+		result["biome"] = static_cast<int64_t>(tile.biome);
+		result["qi"] = static_cast<double>(tile.qi);
+		result["blight"] = static_cast<double>(tile.blight);
+		result["herb_food"] = static_cast<double>(tile.herb_food);
+		result["meat_food"] = static_cast<double>(tile.meat_food);
+		result["surface_flags"] = static_cast<int64_t>(tile.surface_flags);
+		return result;
+	});
+}
+
+bool DahuangWorld::set_tribe_focus(int64_t p_tribe_id, int64_t p_focus_id) {
+	clear_error();
+	return guarded(false, [&]() -> bool {
+		if (!m_world) {
+			set_error(bind::to_godot_string("set_tribe_focus: world not created"));
+			return false;
+		}
+		if (p_tribe_id <= 0 || p_focus_id < 0 ||
+			p_focus_id >= static_cast<int64_t>(core::data::DevFocus::Count)) {
+			set_error(bind::to_godot_string("set_tribe_focus: invalid tribe_id or focus_id"));
+			return false;
+		}
+		core::sim::SetFocusCmd cmd{};
+		cmd.focus = static_cast<core::data::DevFocus>(p_focus_id);
+		const auto ack = m_world->submit(Command{cmd});
+		if (!ack) {
+			set_error(bind::to_godot_string(core::sim::to_string(ack.error())));
+			return false;
+		}
+		return ack->accepted;
+	});
+}
+
+bool DahuangWorld::dispatch_vanguard(
+	int64_t p_from_settlement_id,
+	int64_t p_target_x,
+	int64_t p_target_y,
+	int64_t p_squad_size
+) {
+	clear_error();
+	return guarded(false, [&]() -> bool {
+		if (!m_world) {
+			set_error(bind::to_godot_string("dispatch_vanguard: world not created"));
+			return false;
+		}
+		if (p_from_settlement_id <= 0 || p_squad_size < 1 || p_squad_size > 5) {
+			set_error(bind::to_godot_string("dispatch_vanguard: invalid settlement_id or squad_size"));
+			return false;
+		}
+		const core::SettlementId origin = core::SettlementId::from(static_cast<uint32_t>(p_from_settlement_id));
+		core::sim::FormVanguardCmd cmd{};
+		cmd.origin = origin;
+		cmd.target = core::TilePos{
+			.x = static_cast<int32_t>(p_target_x),
+			.y = static_cast<int32_t>(p_target_y),
+		};
+		uint8_t picked = 0;
+		for (const core::agent::Human &human : m_world->humans()) {
+			if (!human.alive || human.settlement != origin || human.age_years < 16u) {
+				continue;
+			}
+			cmd.members[picked] = human.id;
+			++picked;
+			if (picked >= static_cast<uint8_t>(p_squad_size)) {
+				break;
+			}
+		}
+		cmd.member_count = picked;
+		const auto ack = m_world->submit(Command{cmd});
+		if (!ack) {
+			set_error(bind::to_godot_string(core::sim::to_string(ack.error())));
+			return false;
+		}
+		return ack->accepted;
+	});
+}
+
+// ---------------------------------------------------------------------------
 // Godot 侧注册
 // ---------------------------------------------------------------------------
 
@@ -1472,6 +1741,30 @@ void DahuangWorld::_bind_methods() {
 		"DahuangWorld",
 		godot::D_METHOD("core_version"),
 		&DahuangWorld::core_version
+	);
+	godot::ClassDB::bind_method(
+		godot::D_METHOD("get_world_stats"),
+		&DahuangWorld::get_world_stats
+	);
+	godot::ClassDB::bind_method(
+		godot::D_METHOD("get_map_overlay_bytes"),
+		&DahuangWorld::get_map_overlay_bytes
+	);
+	godot::ClassDB::bind_method(
+		godot::D_METHOD("get_entity_render_data"),
+		&DahuangWorld::get_entity_render_data
+	);
+	godot::ClassDB::bind_method(
+		godot::D_METHOD("query_entity_or_tribe_at", "world_x", "world_y"),
+		&DahuangWorld::query_entity_or_tribe_at
+	);
+	godot::ClassDB::bind_method(
+		godot::D_METHOD("set_tribe_focus", "tribe_id", "focus_id"),
+		&DahuangWorld::set_tribe_focus
+	);
+	godot::ClassDB::bind_method(
+		godot::D_METHOD("dispatch_vanguard", "from_settlement_id", "target_x", "target_y", "squad_size"),
+		&DahuangWorld::dispatch_vanguard
 	);
 }
 

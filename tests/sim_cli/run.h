@@ -51,6 +51,16 @@ struct BenchOptions {
 	uint32_t repeats = 3;
 };
 
+struct ChronicleOptions {
+	uint64_t seed = 1;
+	uint32_t size = 128;
+	uint32_t years = 1000;
+	uint16_t population = 20;
+	bool bot = true;
+	core::data::Domain domain = core::data::Domain::FertilePlains;
+	core::data::Difficulty difficulty = core::data::Difficulty::Standard;
+};
+
 // 单局跑分并打印摘要（run 子命令）。
 [[nodiscard]] int run_single(const RunOptions& options);
 
@@ -65,5 +75,8 @@ struct BenchOptions {
 
 // 摆烂首领对照组：不下任何指令（A3）。
 [[nodiscard]] int run_idle(const MatrixOptions& options);
+
+// 1000 年洪荒编年史（逐年输出人口、最高代数、天道本源、最新 3 条事件）。
+[[nodiscard]] int run_chronicle(const ChronicleOptions& options);
 
 } // namespace cli

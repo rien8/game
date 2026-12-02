@@ -14,54 +14,81 @@ const TEX_TOPBAR_PATH := "res://assets/ui/bar_top_hud.png"
 const TEX_BTN_NORMAL_PATH := "res://assets/ui/btn_ink_normal.png"
 const TEX_BTN_ACTIVE_PATH := "res://assets/ui/btn_ink_active.png"
 
-static func make_panel_style(pad_x: float = 18.0, pad_y: float = 18.0) -> StyleBoxTexture:
-	var sb := StyleBoxTexture.new()
-	sb.texture = load(TEX_PANEL_PATH) as Texture2D
-	sb.texture_margin_left = 36.0
-	sb.texture_margin_top = 36.0
-	sb.texture_margin_right = 36.0
-	sb.texture_margin_bottom = 36.0
+static func make_panel_style(pad_x: float = 14.0, pad_y: float = 12.0, corner_radius: int = 6) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(OBSIDIAN_INK.r, OBSIDIAN_INK.g, OBSIDIAN_INK.b, 0.82)
+	sb.border_color = Color(BRUSHED_GOLD.r, BRUSHED_GOLD.g, BRUSHED_GOLD.b, 0.58)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(corner_radius)
+	sb.shadow_color = Color(0.0, 0.0, 0.0, 0.35)
+	sb.shadow_size = 8
 	sb.content_margin_left = pad_x
 	sb.content_margin_top = pad_y
 	sb.content_margin_right = pad_x
 	sb.content_margin_bottom = pad_y
-	sb.modulate_color = Color(1.0, 1.0, 1.0, 0.90)
 	return sb
 
-static func make_topbar_style() -> StyleBoxTexture:
-	var sb := StyleBoxTexture.new()
-	sb.texture = load(TEX_TOPBAR_PATH) as Texture2D
-	sb.texture_margin_left = 40.0
-	sb.texture_margin_top = 8.0
-	sb.texture_margin_right = 40.0
-	sb.texture_margin_bottom = 8.0
-	sb.content_margin_left = 20.0
+static func make_topbar_style() -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(OBSIDIAN_INK.r, OBSIDIAN_INK.g, OBSIDIAN_INK.b, 0.84)
+	sb.border_color = Color(BRUSHED_GOLD.r, BRUSHED_GOLD.g, BRUSHED_GOLD.b, 0.65)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(8)
+	sb.shadow_color = Color(0.0, 0.0, 0.0, 0.30)
+	sb.shadow_size = 6
+	sb.content_margin_left = 14.0
 	sb.content_margin_top = 6.0
-	sb.content_margin_right = 20.0
+	sb.content_margin_right = 14.0
 	sb.content_margin_bottom = 6.0
-	sb.modulate_color = Color(1.0, 1.0, 1.0, 0.92)
 	return sb
 
-static func _make_btn_tex_style(tex_path: String, pad_x: float, pad_y: float) -> StyleBoxTexture:
-	var sb := StyleBoxTexture.new()
-	sb.texture = load(tex_path) as Texture2D
-	sb.texture_margin_left = 24.0
-	sb.texture_margin_top = 10.0
-	sb.texture_margin_right = 24.0
-	sb.texture_margin_bottom = 10.0
+static func make_dock_style() -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(OBSIDIAN_INK.r, OBSIDIAN_INK.g, OBSIDIAN_INK.b, 0.86)
+	sb.border_color = Color(BRUSHED_GOLD.r, BRUSHED_GOLD.g, BRUSHED_GOLD.b, 0.68)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(10)
+	sb.shadow_color = Color(0.0, 0.0, 0.0, 0.40)
+	sb.shadow_size = 10
+	sb.content_margin_left = 12.0
+	sb.content_margin_top = 6.0
+	sb.content_margin_right = 12.0
+	sb.content_margin_bottom = 6.0
+	return sb
+
+static func _make_btn_flat_style(bg: Color, border: Color, pad_x: float, pad_y: float) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.border_color = border
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(5)
 	sb.content_margin_left = pad_x
 	sb.content_margin_top = pad_y
 	sb.content_margin_right = pad_x
 	sb.content_margin_bottom = pad_y
 	return sb
 
-static func apply_ink_button(btn: Button, pad_x: float = 12.0, pad_y: float = 4.0) -> void:
+static func apply_ink_button(btn: Button, pad_x: float = 10.0, pad_y: float = 4.0) -> void:
 	if btn == null:
 		return
-	var normal_sb := _make_btn_tex_style(TEX_BTN_NORMAL_PATH, pad_x, pad_y)
-	var active_sb := _make_btn_tex_style(TEX_BTN_ACTIVE_PATH, pad_x, pad_y)
-	var disabled_sb := _make_btn_tex_style(TEX_BTN_NORMAL_PATH, pad_x, pad_y)
-	disabled_sb.modulate_color = Color(0.65, 0.65, 0.65, 0.65)
+	var normal_sb := _make_btn_flat_style(
+		Color("#181C21", 0.85),
+		Color(BRUSHED_GOLD.r, BRUSHED_GOLD.g, BRUSHED_GOLD.b, 0.45),
+		pad_x,
+		pad_y
+	)
+	var active_sb := _make_btn_flat_style(
+		Color("#232931", 0.95),
+		Color(BRUSHED_GOLD.r, BRUSHED_GOLD.g, BRUSHED_GOLD.b, 1.0),
+		pad_x,
+		pad_y
+	)
+	var disabled_sb := _make_btn_flat_style(
+		Color("#14171B", 0.45),
+		Color(BRUSHED_GOLD.r, BRUSHED_GOLD.g, BRUSHED_GOLD.b, 0.22),
+		pad_x,
+		pad_y
+	)
 
 	btn.add_theme_stylebox_override("normal", normal_sb)
 	btn.add_theme_stylebox_override("hover", active_sb)
@@ -75,6 +102,7 @@ static func apply_ink_button(btn: Button, pad_x: float = 12.0, pad_y: float = 4.
 	btn.add_theme_color_override("font_pressed_color", BRUSHED_GOLD)
 	btn.add_theme_color_override("font_hover_pressed_color", BRUSHED_GOLD)
 	btn.add_theme_color_override("font_focus_color", BRUSHED_GOLD)
+	btn.add_theme_color_override("font_disabled_color", Color(SMOKE_GRAY.r, SMOKE_GRAY.g, SMOKE_GRAY.b, 0.5))
 
 static func apply_essence_bar(bar: ProgressBar) -> void:
 	if bar == null:

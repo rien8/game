@@ -21,270 +21,389 @@ grow_vertical = 2
 mouse_filter = 2
 color = Color(0.045, 0.055, 0.065, 1)
 
-[node name="Margin" type="MarginContainer" parent="."]
+[node name="MapPanel" type="PanelContainer" parent="."]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-theme_override_constants/margin_left = 40
-theme_override_constants/margin_top = 22
-theme_override_constants/margin_right = 40
-theme_override_constants/margin_bottom = 22
-
-[node name="Layout" type="VBoxContainer" parent="Margin"]
-layout_mode = 2
-theme_override_constants/separation = 12
-
-[node name="TopBar" type="PanelContainer" parent="Margin/Layout"]
-custom_minimum_size = Vector2(0, 56)
-layout_mode = 2
-
-[node name="TopHBox" type="HBoxContainer" parent="Margin/Layout/TopBar"]
-layout_mode = 2
-theme_override_constants/separation = 18
-
-[node name="DateLabel" type="Label" parent="Margin/Layout/TopBar/TopHBox"]
-layout_mode = 2
-theme_override_colors/font_color = Color(0.831373, 0.705882, 0.458824, 1)
-theme_override_font_sizes/font_size = 16
-text = "第 1 天"
-
-[node name="PopLabel" type="Label" parent="Margin/Layout/TopBar/TopHBox"]
-layout_mode = 2
-theme_override_colors/font_color = Color(0.941176, 0.921569, 0.882353, 1)
-theme_override_font_sizes/font_size = 16
-text = "人口 0"
-
-[node name="ResourceLabel" type="Label" parent="Margin/Layout/TopBar/TopHBox"]
-layout_mode = 2
-theme_override_colors/font_color = Color(0.941176, 0.921569, 0.882353, 1)
-theme_override_font_sizes/font_size = 16
-text = "粮 0 · 木 0 · 石 0"
-
-[node name="FateLabel" type="Label" parent="Margin/Layout/TopBar/TopHBox"]
-layout_mode = 2
-theme_override_colors/font_color = Color(0.941176, 0.921569, 0.882353, 1)
-theme_override_font_sizes/font_size = 16
-text = "气运 0"
-
-[node name="TopSpacer" type="Control" parent="Margin/Layout/TopBar/TopHBox"]
-layout_mode = 2
-size_flags_horizontal = 3
-mouse_filter = 2
-
-[node name="HashLabel" type="Label" parent="Margin/Layout/TopBar/TopHBox"]
-layout_mode = 2
-size_flags_vertical = 4
-theme_override_colors/font_color = Color(0.607843, 0.627451, 0.65098, 1)
-theme_override_font_sizes/font_size = 11
-text = "hash 0"
-
-[node name="Body" type="HBoxContainer" parent="Margin/Layout"]
-layout_mode = 2
-size_flags_vertical = 3
-theme_override_constants/separation = 14
-
-[node name="StatsPanel" type="PanelContainer" parent="Margin/Layout/Body"]
-custom_minimum_size = Vector2(348, 0)
-layout_mode = 2
-
-[node name="StatsVBox" type="VBoxContainer" parent="Margin/Layout/Body/StatsPanel"]
-layout_mode = 2
-theme_override_constants/separation = 10
-
-[node name="MapInfoLabel" type="Label" parent="Margin/Layout/Body/StatsPanel/StatsVBox"]
-layout_mode = 2
-theme_override_colors/font_color = Color(0.941176, 0.921569, 0.882353, 1)
-theme_override_font_sizes/font_size = 17
-text = "地图 0×0 · 聚落 0（玩家 0）· 异兽 0"
-autowrap_mode = 2
-
-[node name="RunInfoLabel" type="Label" parent="Margin/Layout/Body/StatsPanel/StatsVBox"]
-layout_mode = 2
-theme_override_colors/font_color = Color(0.607843, 0.627451, 0.65098, 1)
-theme_override_font_sizes/font_size = 13
-text = "开局：等待世界生成。"
-autowrap_mode = 2
-
-[node name="MapHintLabel" type="Label" parent="Margin/Layout/Body/StatsPanel/StatsVBox"]
-layout_mode = 2
-theme_override_colors/font_color = Color(0.607843, 0.627451, 0.65098, 0.7)
-theme_override_font_sizes/font_size = 13
-text = "大地图：WASD / 方向键平移 · 滚轮缩放（0.25×–2×）· 每格 8px。"
-autowrap_mode = 2
-
-[node name="StatsSpacer" type="Control" parent="Margin/Layout/Body/StatsPanel/StatsVBox"]
-layout_mode = 2
-size_flags_vertical = 3
-mouse_filter = 2
-
-[node name="MapPanel" type="PanelContainer" parent="Margin/Layout/Body"]
-layout_mode = 2
-size_flags_horizontal = 3
 clip_contents = true
 
-[node name="MapViewportContainer" type="SubViewportContainer" parent="Margin/Layout/Body/MapPanel"]
+[node name="MapViewportContainer" type="SubViewportContainer" parent="MapPanel"]
 layout_mode = 2
 stretch = true
 
-[node name="SubViewport" type="SubViewport" parent="Margin/Layout/Body/MapPanel/MapViewportContainer"]
+[node name="SubViewport" type="SubViewport" parent="MapPanel/MapViewportContainer"]
 handle_input_locally = false
-size = Vector2i(640, 640)
+size = Vector2i(1280, 720)
 render_target_update_mode = 4
 
-[node name="EventPanel" type="PanelContainer" parent="Margin/Layout/Body"]
-custom_minimum_size = Vector2(352, 0)
-layout_mode = 2
+[node name="HudOverlay" type="Control" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
 
-[node name="EventVBox" type="VBoxContainer" parent="Margin/Layout/Body/EventPanel"]
-layout_mode = 2
-theme_override_constants/separation = 8
+[node name="TopBar" type="PanelContainer" parent="HudOverlay"]
+layout_mode = 1
+anchors_preset = 10
+anchor_right = 1.0
+offset_left = 14.0
+offset_top = 10.0
+offset_right = -14.0
+offset_bottom = 54.0
+grow_horizontal = 2
 
-[node name="EventTitle" type="Label" parent="Margin/Layout/Body/EventPanel/EventVBox"]
+[node name="TopHBox" type="HBoxContainer" parent="HudOverlay/TopBar"]
+layout_mode = 2
+theme_override_constants/separation = 14
+
+[node name="DateLabel" type="Label" parent="HudOverlay/TopBar/TopHBox"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.831373, 0.705882, 0.458824, 1)
-theme_override_font_sizes/font_size = 16
-text = "天机纪事（最近 5 条）"
+theme_override_font_sizes/font_size = 15
+text = "大荒元年 · 第 1 天 · 立春"
 
-[node name="EventDivider" type="TextureRect" parent="Margin/Layout/Body/EventPanel/EventVBox"]
-custom_minimum_size = Vector2(0, 16)
+[node name="PopLabel" type="Label" parent="HudOverlay/TopBar/TopHBox"]
 layout_mode = 2
-mouse_filter = 2
-expand_mode = 1
-stretch_mode = 5
-
-[node name="EventRichLog" type="RichTextLabel" parent="Margin/Layout/Body/EventPanel/EventVBox"]
-layout_mode = 2
-size_flags_vertical = 3
-theme_override_colors/default_color = Color(0.941176, 0.921569, 0.882353, 1)
-theme_override_font_sizes/normal_font_size = 13
-bbcode_enabled = true
-scroll_active = true
-scroll_following = true
-text = "[color=#9BA0A6]尚无天机纪事。[/color]"
-
-[node name="EventLogLabel" type="Label" parent="Margin/Layout/Body/EventPanel/EventVBox"]
-visible = false
-layout_mode = 2
-size_flags_vertical = 3
+mouse_filter = 1
 theme_override_colors/font_color = Color(0.941176, 0.921569, 0.882353, 1)
-theme_override_font_sizes/font_size = 13
-text = "尚无天机纪事。"
-autowrap_mode = 2
+theme_override_font_sizes/font_size = 14
+text = "👥 0"
 
-[node name="PanelBar" type="HBoxContainer" parent="Margin/Layout"]
+[node name="ResourceLabel" type="Label" parent="HudOverlay/TopBar/TopHBox"]
 layout_mode = 2
-theme_override_constants/separation = 10
+mouse_filter = 1
+theme_override_colors/font_color = Color(0.941176, 0.921569, 0.882353, 1)
+theme_override_font_sizes/font_size = 14
+text = "🌾 0   🪵 0   🪨 0"
 
-[node name="PanelBarTitle" type="Label" parent="Margin/Layout/PanelBar"]
+[node name="FateLabel" type="Label" parent="HudOverlay/TopBar/TopHBox"]
 layout_mode = 2
-size_flags_vertical = 4
-theme_override_colors/font_color = Color(0.607843, 0.627451, 0.65098, 1)
-theme_override_font_sizes/font_size = 13
-text = "首领面板："
+mouse_filter = 1
+theme_override_colors/font_color = Color(0.305882, 0.658824, 0.560784, 1)
+theme_override_font_sizes/font_size = 14
+text = "☯ 0"
 
-[node name="CommandDockButton" type="Button" parent="Margin/Layout/PanelBar"]
-custom_minimum_size = Vector2(130, 40)
+[node name="FaithLabel" type="Label" parent="HudOverlay/TopBar/TopHBox"]
 layout_mode = 2
-text = "政令坞"
+mouse_filter = 1
+theme_override_colors/font_color = Color(0.831373, 0.705882, 0.458824, 1)
+theme_override_font_sizes/font_size = 14
+text = "✨ 0"
 
-[node name="TechPanelButton" type="Button" parent="Margin/Layout/PanelBar"]
-custom_minimum_size = Vector2(130, 40)
-layout_mode = 2
-text = "科技树"
-
-[node name="ForgePanelButton" type="Button" parent="Margin/Layout/PanelBar"]
-custom_minimum_size = Vector2(130, 40)
-layout_mode = 2
-text = "炼器坊"
-
-[node name="BestiaryPanelButton" type="Button" parent="Margin/Layout/PanelBar"]
-custom_minimum_size = Vector2(130, 40)
-layout_mode = 2
-text = "异兽志"
-
-[node name="VanguardPanelButton" type="Button" parent="Margin/Layout/PanelBar"]
-custom_minimum_size = Vector2(130, 40)
-layout_mode = 2
-text = "先遣队"
-
-[node name="TacticsButton" type="Button" parent="Margin/Layout/PanelBar"]
-custom_minimum_size = Vector2(130, 40)
-layout_mode = 2
-text = "演武场"
-
-[node name="PanelBarSpacer" type="Control" parent="Margin/Layout/PanelBar"]
+[node name="TopSpacer" type="Control" parent="HudOverlay/TopBar/TopHBox"]
 layout_mode = 2
 size_flags_horizontal = 3
 mouse_filter = 2
 
-[node name="PanelHintLabel" type="Label" parent="Margin/Layout/PanelBar"]
+[node name="SpeedControls" type="HBoxContainer" parent="HudOverlay/TopBar/TopHBox"]
 layout_mode = 2
-size_flags_vertical = 4
-theme_override_colors/font_color = Color(0.607843, 0.627451, 0.65098, 0.8)
-theme_override_font_sizes/font_size = 12
-text = "面板打开时自动暂停推演"
+theme_override_constants/separation = 4
 
-[node name="Footer" type="HBoxContainer" parent="Margin/Layout"]
+[node name="PauseButton" type="Button" parent="HudOverlay/TopBar/TopHBox/SpeedControls"]
+custom_minimum_size = Vector2(44, 30)
 layout_mode = 2
-theme_override_constants/separation = 12
+text = "⏸"
 
-[node name="Step30Button" type="Button" parent="Margin/Layout/Footer"]
-custom_minimum_size = Vector2(150, 48)
-layout_mode = 2
-text = "推进 30 天"
-
-[node name="Step1Button" type="Button" parent="Margin/Layout/Footer"]
-custom_minimum_size = Vector2(140, 48)
-layout_mode = 2
-text = "推进 1 天"
-
-[node name="SpeedControls" type="HBoxContainer" parent="Margin/Layout/Footer"]
-layout_mode = 2
-theme_override_constants/separation = 6
-
-[node name="PauseButton" type="Button" parent="Margin/Layout/Footer/SpeedControls"]
-custom_minimum_size = Vector2(96, 48)
-layout_mode = 2
-text = "暂停"
-
-[node name="Speed1xButton" type="Button" parent="Margin/Layout/Footer/SpeedControls"]
-custom_minimum_size = Vector2(56, 48)
+[node name="Speed1xButton" type="Button" parent="HudOverlay/TopBar/TopHBox/SpeedControls"]
+custom_minimum_size = Vector2(38, 30)
 layout_mode = 2
 toggle_mode = true
 button_pressed = true
 text = "1×"
 
-[node name="Speed2xButton" type="Button" parent="Margin/Layout/Footer/SpeedControls"]
-custom_minimum_size = Vector2(56, 48)
+[node name="Speed2xButton" type="Button" parent="HudOverlay/TopBar/TopHBox/SpeedControls"]
+custom_minimum_size = Vector2(38, 30)
 layout_mode = 2
 toggle_mode = true
 text = "2×"
 
-[node name="Speed4xButton" type="Button" parent="Margin/Layout/Footer/SpeedControls"]
-custom_minimum_size = Vector2(56, 48)
+[node name="Speed4xButton" type="Button" parent="HudOverlay/TopBar/TopHBox/SpeedControls"]
+custom_minimum_size = Vector2(38, 30)
 layout_mode = 2
 toggle_mode = true
 text = "4×"
 
-[node name="FooterSpacer" type="Control" parent="Margin/Layout/Footer"]
+[node name="Step1Button" type="Button" parent="HudOverlay/TopBar/TopHBox"]
+custom_minimum_size = Vector2(56, 30)
 layout_mode = 2
-size_flags_horizontal = 3
-mouse_filter = 2
+text = "+1天"
 
-[node name="StatusLabel" type="Label" parent="Margin/Layout/Footer"]
+[node name="Step30Button" type="Button" parent="HudOverlay/TopBar/TopHBox"]
+custom_minimum_size = Vector2(62, 30)
 layout_mode = 2
-size_flags_vertical = 4
+tooltip_text = "快速推演 30 天（谨防断粮）"
+text = "+30天"
+
+[node name="BackButton" type="Button" parent="HudOverlay/TopBar/TopHBox"]
+custom_minimum_size = Vector2(68, 30)
+layout_mode = 2
+text = "⚙ 菜单"
+
+[node name="StatsPanel" type="PanelContainer" parent="HudOverlay"]
+visible = false
+layout_mode = 1
+offset_left = 16.0
+offset_top = 64.0
+offset_right = 326.0
+offset_bottom = 260.0
+
+[node name="StatsVBox" type="VBoxContainer" parent="HudOverlay/StatsPanel"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="StatsTitle" type="Label" parent="HudOverlay/StatsPanel/StatsVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.831373, 0.705882, 0.458824, 1)
+theme_override_font_sizes/font_size = 13
+text = "开发者调试台 [F12]"
+
+[node name="MapInfoLabel" type="Label" parent="HudOverlay/StatsPanel/StatsVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.941176, 0.921569, 0.882353, 1)
+theme_override_font_sizes/font_size = 13
+text = "地图 0×0 · 聚落 0（玩家 0）· 异兽 0"
+autowrap_mode = 2
+
+[node name="RunInfoLabel" type="Label" parent="HudOverlay/StatsPanel/StatsVBox"]
+layout_mode = 2
 theme_override_colors/font_color = Color(0.607843, 0.627451, 0.65098, 1)
 theme_override_font_sizes/font_size = 12
-text = "自动推演：每 0.5 秒 1 天"
+text = "开局：等待世界生成。"
+autowrap_mode = 2
 
-[node name="BackButton" type="Button" parent="Margin/Layout/Footer"]
-custom_minimum_size = Vector2(150, 48)
+[node name="HashLabel" type="Label" parent="HudOverlay/StatsPanel/StatsVBox"]
 layout_mode = 2
-text = "返回菜单"
+theme_override_colors/font_color = Color(0.607843, 0.627451, 0.65098, 1)
+theme_override_font_sizes/font_size = 11
+text = "hash 0"
+
+[node name="MapHintLabel" type="Label" parent="HudOverlay/StatsPanel/StatsVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.607843, 0.627451, 0.65098, 0.75)
+theme_override_font_sizes/font_size = 11
+text = "左键点选检视 · 右/中键拖拽 · 滚轮缩放 · F1~F6面板"
+autowrap_mode = 2
+
+[node name="InspectorCard" type="PanelContainer" parent="HudOverlay"]
+visible = false
+layout_mode = 1
+offset_left = 16.0
+offset_top = 64.0
+offset_right = 288.0
+offset_bottom = 300.0
+
+[node name="InspectorVBox" type="VBoxContainer" parent="HudOverlay/InspectorCard"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="InspectorHeader" type="HBoxContainer" parent="HudOverlay/InspectorCard/InspectorVBox"]
+layout_mode = 2
+
+[node name="InspectorTitle" type="Label" parent="HudOverlay/InspectorCard/InspectorVBox/InspectorHeader"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.831373, 0.705882, 0.458824, 1)
+theme_override_font_sizes/font_size = 15
+text = "情境检视"
+
+[node name="InspectorCloseButton" type="Button" parent="HudOverlay/InspectorCard/InspectorVBox/InspectorHeader"]
+custom_minimum_size = Vector2(26, 26)
+layout_mode = 2
+text = "✕"
+
+[node name="InspectorBody" type="RichTextLabel" parent="HudOverlay/InspectorCard/InspectorVBox"]
+custom_minimum_size = Vector2(0, 110)
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_colors/default_color = Color(0.941176, 0.921569, 0.882353, 1)
+theme_override_font_sizes/normal_font_size = 13
+bbcode_enabled = true
+fit_content = true
+scroll_active = false
+text = ""
+
+[node name="InspectorActions" type="HBoxContainer" parent="HudOverlay/InspectorCard/InspectorVBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="InspectCommandBtn" type="Button" parent="HudOverlay/InspectorCard/InspectorVBox/InspectorActions"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "政令坞"
+
+[node name="InspectVanguardBtn" type="Button" parent="HudOverlay/InspectorCard/InspectorVBox/InspectorActions"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "先遣队"
+
+[node name="EventPanel" type="PanelContainer" parent="HudOverlay"]
+layout_mode = 1
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -308.0
+offset_top = -248.0
+offset_right = -16.0
+offset_bottom = -74.0
+grow_horizontal = 0
+grow_vertical = 0
+
+[node name="EventVBox" type="VBoxContainer" parent="HudOverlay/EventPanel"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="EventHeader" type="HBoxContainer" parent="HudOverlay/EventPanel/EventVBox"]
+layout_mode = 2
+
+[node name="EventTitle" type="Label" parent="HudOverlay/EventPanel/EventVBox/EventHeader"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.831373, 0.705882, 0.458824, 1)
+theme_override_font_sizes/font_size = 14
+text = "天机纪事"
+
+[node name="EventToggleButton" type="Button" parent="HudOverlay/EventPanel/EventVBox/EventHeader"]
+custom_minimum_size = Vector2(46, 22)
+layout_mode = 2
+theme_override_font_sizes/font_size = 11
+text = "收起"
+
+[node name="EventDivider" type="TextureRect" parent="HudOverlay/EventPanel/EventVBox"]
+custom_minimum_size = Vector2(0, 8)
+layout_mode = 2
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 5
+
+[node name="EventRichLog" type="RichTextLabel" parent="HudOverlay/EventPanel/EventVBox"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_colors/default_color = Color(0.941176, 0.921569, 0.882353, 1)
+theme_override_font_sizes/normal_font_size = 12
+bbcode_enabled = true
+scroll_active = true
+scroll_following = true
+text = "[color=#9BA0A6]尚无天机纪事。[/color]"
+
+[node name="EventLogLabel" type="Label" parent="HudOverlay/EventPanel/EventVBox"]
+visible = false
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_colors/font_color = Color(0.941176, 0.921569, 0.882353, 1)
+theme_override_font_sizes/font_size = 12
+text = "尚无天机纪事。"
+autowrap_mode = 2
+
+[node name="OverlayFilterBar" type="PanelContainer" parent="HudOverlay"]
+layout_mode = 1
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 16.0
+offset_top = -54.0
+offset_right = 232.0
+offset_bottom = -14.0
+grow_vertical = 0
+
+[node name="FilterHBox" type="HBoxContainer" parent="HudOverlay/OverlayFilterBar"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="FilterStdButton" type="Button" parent="HudOverlay/OverlayFilterBar/FilterHBox"]
+custom_minimum_size = Vector2(58, 28)
+layout_mode = 2
+toggle_mode = true
+button_pressed = true
+text = "地貌"
+
+[node name="FilterQiButton" type="Button" parent="HudOverlay/OverlayFilterBar/FilterHBox"]
+custom_minimum_size = Vector2(58, 28)
+layout_mode = 2
+toggle_mode = true
+text = "灵气"
+
+[node name="FilterBlightButton" type="Button" parent="HudOverlay/OverlayFilterBar/FilterHBox"]
+custom_minimum_size = Vector2(58, 28)
+layout_mode = 2
+toggle_mode = true
+text = "煞气"
+
+[node name="PanelBar" type="PanelContainer" parent="HudOverlay"]
+layout_mode = 1
+anchors_preset = 7
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -336.0
+offset_top = -60.0
+offset_right = 336.0
+offset_bottom = -14.0
+grow_horizontal = 2
+grow_vertical = 0
+
+[node name="DockHBox" type="HBoxContainer" parent="HudOverlay/PanelBar"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="CommandDockButton" type="Button" parent="HudOverlay/PanelBar/DockHBox"]
+custom_minimum_size = Vector2(96, 34)
+layout_mode = 2
+text = "政令 [F1]"
+
+[node name="TechPanelButton" type="Button" parent="HudOverlay/PanelBar/DockHBox"]
+custom_minimum_size = Vector2(96, 34)
+layout_mode = 2
+text = "科技 [F2]"
+
+[node name="ForgePanelButton" type="Button" parent="HudOverlay/PanelBar/DockHBox"]
+custom_minimum_size = Vector2(96, 34)
+layout_mode = 2
+text = "炼器 [F3]"
+
+[node name="DockSep" type="VSeparator" parent="HudOverlay/PanelBar/DockHBox"]
+layout_mode = 2
+
+[node name="VanguardPanelButton" type="Button" parent="HudOverlay/PanelBar/DockHBox"]
+custom_minimum_size = Vector2(96, 34)
+layout_mode = 2
+text = "先遣 [F4]"
+
+[node name="BestiaryPanelButton" type="Button" parent="HudOverlay/PanelBar/DockHBox"]
+custom_minimum_size = Vector2(96, 34)
+layout_mode = 2
+text = "异兽 [F5]"
+
+[node name="TacticsButton" type="Button" parent="HudOverlay/PanelBar/DockHBox"]
+custom_minimum_size = Vector2(96, 34)
+layout_mode = 2
+text = "演武 [F6]"
+
+[node name="StatusLabel" type="Label" parent="HudOverlay"]
+layout_mode = 1
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -308.0
+offset_top = -38.0
+offset_right = -16.0
+offset_bottom = -16.0
+grow_horizontal = 0
+grow_vertical = 0
+theme_override_colors/font_color = Color(0.607843, 0.627451, 0.65098, 0.85)
+theme_override_font_sizes/font_size = 11
+horizontal_alignment = 2
+text = "推演中 · 1×"
 
 [node name="ErrorDialog" type="AcceptDialog" parent="."]
 title = "大荒天道"

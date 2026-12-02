@@ -48,6 +48,18 @@ enum class HealthState : uint8_t {
 inline constexpr std::size_t BLOODLINE_SLOT_COUNT = 3;
 inline constexpr std::size_t PROFICIENCY_COUNT = static_cast<std::size_t>(core::data::WeaponCategory::Count);
 
+// 先天/变异特质位掩码 (DOD bitmask, 供代际遗传与演化使用).
+namespace HumanTrait {
+	inline constexpr uint32_t NONE            = 0u;
+	inline constexpr uint32_t BLIGHT_RESIST   = 1u << 0; // 耐瘴：煞气伤害与压力减半
+	inline constexpr uint32_t DIVINE_STRENGTH = 1u << 1; // 神力：先天膂力非凡
+	inline constexpr uint32_t LONGEVITY       = 1u << 2; // 长寿：自然寿元 +15 年
+	inline constexpr uint32_t SPIRIT_ATTUNED  = 1u << 3; // 灵慧：亲和灵气
+	inline constexpr uint32_t SWIFT_FOOT      = 1u << 4; // 神行：身法矫健
+	inline constexpr uint32_t IRON_WILL       = 1u << 5; // 道心：意志坚定
+	inline constexpr uint32_t TRAIT_COUNT     = 6u;
+}
+
 struct Human {
 	HumanId id{};
 	TribeId tribe{};
@@ -55,6 +67,7 @@ struct Human {
 	TilePos pos{};
 	uint16_t age_years{};
 	uint16_t age_days{}; // 年内天数 0..359
+	uint16_t generation{1};
 	Sex sex{};
 	AttrBlock attrs{};
 	std::array<core::data::Bloodline, BLOODLINE_SLOT_COUNT> bloodline_slots{}; // 仅第 1 槽启用（Phase 1）
@@ -62,6 +75,7 @@ struct Human {
 	int32_t hp{};
 	HealthState health{};
 	uint16_t injury_days{};
+	uint32_t traits{HumanTrait::NONE};
 	std::array<uint8_t, PROFICIENCY_COUNT> proficiency{}; // 各武器类别熟练度 0..100
 	IntentState intent{};
 	bool alive{};

@@ -979,3 +979,63 @@ TEST_CASE(sim_world, tribulation_strikes_individuals_only) {
 	// 建筑数量不变（天罚只作用于个体，A5 硬约束）。
 	ASSERT_EQ(capital_mut->improvements.size(), improvements_before);
 }
+
+TEST_CASE(sim_world, generation_traits_and_faith_evolve) {
+	const sim::StartConfig config =
+		make_config(data::Domain::FertilePlains, data::Scale::SmallClan, 0xFA17ull);
+	WorldSim world_a;
+	WorldSim world_b;
+	ASSERT_TRUE(create_sim(config, world_a));
+	ASSERT_TRUE(create_sim(config, world_b));
+
+	for (const core::agent::Human& human : world_a.humans()) {
+		ASSERT_EQ(human.generation, 1u);
+	}
+	ASSERT_EQ(world_a.stats().max_generation, 1u);
+	ASSERT_EQ(world_a.stats().faith_total, 0.0f);
+
+	// 推进 30 年（10,800 ticks）以产生多代繁衍与香火累积。
+	world_a.step(360u * 30u);
+	world_b.step(360u * 30u);
+
+	ASSERT_EQ(world_a.state_hash(), world_b.state_hash());
+	const sim::SimStats st = world_a.stats();
+	ASSERT_TRUE(st.max_generation >= 2u);
+	ASSERT_TRUE(st.faith_total > 0.0f);
+	ASSERT_TRUE(!world_a.tribes().empty());
+	ASSERT_TRUE(world_a.tribes()[0].faith_pool > 0.0f);
+	ASSERT_TRUE(world_a.tribes()[0].totem_id > 0u);
+}
+
+TEST_CASE(sim_world, state_hash_detects_generation_traits_faith) {
+	const sim::StartConfig config =
+		make_config(data::Domain::FertilePlains, data::Scale::SmallClan, 0xCA75ull);
+	WorldSim world;
+	ASSERT_TRUE(create_sim(config, world));
+
+	uint64_t before = world.state_hash();
+	{
+		const std::span<const core::agent::Human> humans = world.humans();
+		ASSERT_FALSE(humans.empty());
+		auto* mutable_human = const_cast<core::agent::Human*>(&humans[0]);
+		mutable_human->generation = 3u;
+	}
+	ASSERT_NE(before, world.state_hash());
+
+	before = world.state_hash();
+	{
+		const std::span<const core::agent::Human> humans = world.humans();
+		auto* mutable_human = const_cast<core::agent::Human*>(&humans[0]);
+		mutable_human->traits |= core::agent::HumanTrait::LONGEVITY;
+	}
+	ASSERT_NE(before, world.state_hash());
+
+	before = world.state_hash();
+	{
+		const std::span<const tribe::Tribe> tribes = world.tribes();
+		ASSERT_FALSE(tribes.empty());
+		auto* mutable_tribe = const_cast<tribe::Tribe*>(&tribes[0]);
+		mutable_tribe->faith_pool += 12.5f;
+	}
+	ASSERT_NE(before, world.state_hash());
+}

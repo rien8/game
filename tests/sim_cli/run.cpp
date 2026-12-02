@@ -11,6 +11,7 @@
 #include "sim/world_sim.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -615,6 +616,195 @@ int run_idle(const MatrixOptions& options) {
 	idle.bot = false;
 	idle.tag = options.tag + "_idle";
 	return run_matrix(idle);
+}
+
+namespace {
+
+[[nodiscard]] std::string_view event_kind_label(core::sim::EventKind kind) noexcept {
+	using core::sim::EventKind;
+	switch (kind) {
+		case EventKind::QiSurgeWarned: return "QiSurgeWarned";
+		case EventKind::QiSurgeBurst: return "QiSurgeBurst";
+		case EventKind::QiSurgeFaded: return "QiSurgeFaded";
+		case EventKind::TribulationBegun: return "TribulationBegun";
+		case EventKind::TribulationStruck: return "TribulationStruck";
+		case EventKind::TribulationResolved: return "TribulationResolved";
+		case EventKind::BeastRaid: return "BeastRaid";
+		case EventKind::BeastSlain: return "BeastSlain";
+		case EventKind::HuntResolved: return "HuntResolved";
+		case EventKind::CombatResolved: return "CombatResolved";
+		case EventKind::SettlementFounded: return "SettlementFounded";
+		case EventKind::TerritoryGrown: return "TerritoryGrown";
+		case EventKind::BuildingCompleted: return "BuildingCompleted";
+		case EventKind::ImprovementBuilt: return "ImprovementBuilt";
+		case EventKind::TechResearched: return "TechResearched";
+		case EventKind::EurekaTriggered: return "EurekaTriggered";
+		case EventKind::SpiritVeinDiscovered: return "SpiritVeinDiscovered";
+		case EventKind::Birth: return "Birth";
+		case EventKind::Death: return "Death";
+		case EventKind::Starvation: return "Starvation";
+		case EventKind::Injured: return "Injured";
+		case EventKind::TraitMutated: return "TraitMutated";
+		case EventKind::VanguardFormed: return "VanguardFormed";
+		case EventKind::VanguardArrived: return "VanguardArrived";
+		case EventKind::VanguardSettled: return "VanguardSettled";
+		case EventKind::VanguardLost: return "VanguardLost";
+		default: return "Event";
+	}
+}
+
+struct ChronicleEventItem {
+	core::sim::EventKind kind{core::sim::EventKind::None};
+	uint32_t entity_id{0};
+	int32_t value{0};
+};
+
+} // namespace
+
+int run_chronicle(const ChronicleOptions& options) {
+	core::data::Scale scale = core::data::Scale::SmallClan;
+	uint16_t base_pop = 15;
+	uint16_t extra_pop = 0;
+	const uint16_t requested_pop = options.population < 3 ? 3 : options.population;
+	if (requested_pop <= 5) {
+		scale = core::data::Scale::EmberExiles;
+		base_pop = requested_pop;
+	} else if (requested_pop < 12) {
+		scale = core::data::Scale::EmberExiles;
+		base_pop = 5;
+		extra_pop = static_cast<uint16_t>(requested_pop - 5);
+	} else if (requested_pop <= 15) {
+		scale = core::data::Scale::SmallClan;
+		base_pop = requested_pop;
+	} else if (requested_pop < 30) {
+		scale = core::data::Scale::SmallClan;
+		base_pop = 15;
+		extra_pop = static_cast<uint16_t>(requested_pop - 15);
+	} else if (requested_pop <= 35) {
+		scale = core::data::Scale::MediumTribe;
+		base_pop = requested_pop;
+	} else if (requested_pop < 50) {
+		scale = core::data::Scale::MediumTribe;
+		base_pop = 35;
+		extra_pop = static_cast<uint16_t>(requested_pop - 35);
+	} else {
+		scale = core::data::Scale::GreatMigration;
+		base_pop = 50;
+		extra_pop = static_cast<uint16_t>(requested_pop - 50);
+	}
+
+	core::sim::StartConfig config = core::sim::make_start_config(options.domain, scale, options.seed);
+	config.width = options.size;
+	config.height = options.size;
+	config.population = base_pop;
+	config.extra_population = extra_pop;
+	config.difficulty = options.difficulty;
+
+	auto created = core::sim::WorldSim::create(config);
+	if (!created) {
+		std::println(stderr, "[chronicle] create failed: {}", core::to_string(created.error()));
+		return 1;
+	}
+	core::sim::WorldSim& sim = *created;
+
+	std::optional<LeaderBot> bot;
+	if (options.bot) {
+		bot.emplace(options.domain);
+		bot->apply_opening(sim);
+	}
+
+	const auto started = std::chrono::steady_clock::now();
+	uint32_t min_pop = UINT32_MAX;
+	uint32_t max_pop = 0;
+	uint16_t peak_gen = 1;
+	uint32_t total_days = 0;
+
+	for (uint32_t year = 1; year <= options.years; ++year) {
+		std::array<ChronicleEventItem, 3> latest{};
+		std::size_t latest_count = 0;
+
+		for (uint32_t day = 0; day < core::world::TICKS_PER_YEAR; ++day) {
+			if (bot.has_value()) {
+				bot->tick(sim, total_days);
+			}
+			sim.step(1);
+			++total_days;
+
+			for (const core::sim::Event& event : sim.events().events()) {
+				if (event.kind == core::sim::EventKind::None ||
+					event.kind == core::sim::EventKind::CommandAccepted ||
+					event.kind == core::sim::EventKind::CommandRejected) {
+					continue;
+				}
+				const ChronicleEventItem item{
+					.kind = event.kind,
+					.entity_id = event.primary.index,
+					.value = event.value,
+				};
+				if (latest_count < 3) {
+					latest[latest_count] = item;
+					++latest_count;
+				} else {
+					latest[0] = latest[1];
+					latest[1] = latest[2];
+					latest[2] = item;
+				}
+			}
+		}
+
+		const core::sim::SimStats st = sim.stats();
+		min_pop = std::min(min_pop, st.humans);
+		max_pop = std::max(max_pop, st.humans);
+		peak_gen = std::max(peak_gen, st.max_generation);
+
+		std::string events_text;
+		if (latest_count == 0) {
+			events_text = "None";
+		} else {
+			for (std::size_t i = 0; i < latest_count; ++i) {
+				if (i > 0) {
+					events_text += ", ";
+				}
+				events_text += std::format(
+					"{}(#{})",
+					event_kind_label(latest[i].kind),
+					latest[i].entity_id
+				);
+			}
+		}
+
+		std::println(
+			"Year {:4d} | Pop: {:4d} | MaxGen: {:3d} | Faith: {:9.1f} | Events: {}",
+			year,
+			st.humans,
+			st.max_generation,
+			st.faith_total,
+			events_text
+		);
+	}
+
+	const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+		std::chrono::steady_clock::now() - started
+	);
+	const core::sim::SimStats final_st = sim.stats();
+	const bool pass = final_st.humans > 0 && max_pop < 5000 && peak_gen >= 5;
+
+	std::println(
+		"[chronicle] summary: years={} size={}x{} seed={} elapsed={:.2f}s "
+		"final_pop={} min_pop={} max_pop={} peak_gen={} final_faith={:.1f} VERDICT: {}",
+		options.years,
+		options.size,
+		options.size,
+		options.seed,
+		static_cast<double>(elapsed.count()) / 1000.0,
+		final_st.humans,
+		min_pop == UINT32_MAX ? 0u : min_pop,
+		max_pop,
+		peak_gen,
+		final_st.faith_total,
+		pass ? "PASS" : "FAIL"
+	);
+	return pass ? 0 : 1;
 }
 
 } // namespace cli

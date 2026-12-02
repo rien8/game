@@ -32,6 +32,8 @@
 #include <godot_cpp/classes/ref_counted.hpp>
 #include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
+#include <godot_cpp/variant/packed_byte_array.hpp>
+#include <godot_cpp/variant/packed_float32_array.hpp>
 #include <godot_cpp/variant/packed_int32_array.hpp>
 #include <godot_cpp/variant/string.hpp>
 
@@ -130,6 +132,19 @@ public:
 	// 版本 / 自检：桥接层版本 + 核心数据版本，供 P3.3 smoke 与 HUD 诊断使用。
 	[[nodiscard]] static godot::String core_version();
 
+	// --- Phase 2 扩展契约（高频扁平渲染缓冲 / 空间检视 / 便捷指令） ---
+	[[nodiscard]] godot::Dictionary get_world_stats() const;
+	[[nodiscard]] godot::PackedByteArray get_map_overlay_bytes() const;
+	[[nodiscard]] godot::PackedFloat32Array get_entity_render_data() const;
+	[[nodiscard]] godot::Dictionary query_entity_or_tribe_at(double p_world_x, double p_world_y) const;
+	bool set_tribe_focus(int64_t p_tribe_id, int64_t p_focus_id);
+	bool dispatch_vanguard(
+		int64_t p_from_settlement_id,
+		int64_t p_target_x,
+		int64_t p_target_y,
+		int64_t p_squad_size
+	);
+
 protected:
 	static void _bind_methods();
 
@@ -164,6 +179,8 @@ private:
 	// text_key 目前恒为空 span，深拷贝安全）。
 	std::vector<core::sim::Event> m_events{};
 	std::vector<core::sim::Event> m_event_queue{};
+	mutable godot::PackedByteArray m_overlay_buffer{};
+	mutable godot::PackedFloat32Array m_entity_render_buffer{};
 	mutable godot::String m_last_error{};
 };
 

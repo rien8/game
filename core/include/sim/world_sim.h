@@ -51,6 +51,8 @@ struct SimStats {
 	int64_t wood_total{};
 	uint64_t tech_mask_player{};
 	float prestige_player{};
+	uint16_t max_generation{};
+	float faith_total{};
 };
 
 // 引导/UI 层只读状态快照（纯数值与布尔标记，不含任何引导文案）。
@@ -182,6 +184,7 @@ private:
 	uint64_t m_raid_count{0};
 	uint64_t m_births{0};
 	uint64_t m_deaths{0};
+	std::vector<uint64_t> m_discovered_veins{};
 
 	struct MilestoneTracker {
 		bool focus_selected{false};
