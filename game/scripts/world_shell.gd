@@ -4,6 +4,7 @@ extends Control
 
 const Assets := preload("res://scripts/asset_manifest.gd")
 const InkTheme := preload("res://scripts/ui_theme.gd")
+const UiLayers := preload("res://scripts/ui_layers.gd")
 const RunCfg := preload("res://scripts/run_config.gd")
 const Glossary := preload("res://scripts/tutorial/glossary_data.gd")
 const WORLD_MAP_SCENE := preload("res://scenes/world_map.tscn")
@@ -106,6 +107,7 @@ var _panel_id := ""
 var _tactics: Control = null
 
 @onready var _background: ColorRect = $Background
+@onready var _hud_overlay: Control = $HudOverlay
 @onready var _topbar: PanelContainer = $HudOverlay/TopBar
 @onready var _date_label: Label = $HudOverlay/TopBar/TopHBox/DateLabel
 @onready var _pop_label: Label = $HudOverlay/TopBar/TopHBox/PopLabel
@@ -147,7 +149,9 @@ var _tactics: Control = null
 @onready var _tactics_btn: Button = $HudOverlay/PanelBar/DockHBox/TacticsButton
 @onready var _status: Label = $HudOverlay/StatusLabel
 @onready var _error_dialog: AcceptDialog = $ErrorDialog
+@onready var _quest_layer: CanvasLayer = $QuestLayer
 @onready var _panel_layer: CanvasLayer = $PanelLayer
+@onready var _tactics_layer: CanvasLayer = $TacticsLayer
 @onready var _tutorial_layer: CanvasLayer = $TutorialLayer
 @onready var _panel_buttons := {
 	"command": $HudOverlay/PanelBar/DockHBox/CommandDockButton,
@@ -407,6 +411,14 @@ func _apply_styles() -> void:
 	_filter_bar.add_theme_stylebox_override("panel", InkTheme.make_panel_style(8.0, 6.0, 8))
 	_dock_panel.add_theme_stylebox_override("panel", InkTheme.make_dock_style())
 	_map_panel.add_theme_stylebox_override("panel", _sb_map)
+	UiLayers.apply_z_index(_map_panel, UiLayers.WORLD_BASE)
+	UiLayers.apply_z_index(_hud_overlay, UiLayers.HUD_BASE)
+	UiLayers.apply_z_index(_stats_panel, UiLayers.HUD_INSPECTOR)
+	UiLayers.apply_z_index(_inspector_card, UiLayers.HUD_INSPECTOR)
+	UiLayers.apply_canvas_layer(_quest_layer, UiLayers.HUD_QUEST)
+	UiLayers.apply_canvas_layer(_panel_layer, UiLayers.PANEL_MAIN)
+	UiLayers.apply_canvas_layer(_tactics_layer, UiLayers.TACTICS_OVERLAY)
+	UiLayers.apply_canvas_layer(_tutorial_layer, UiLayers.MODAL_DIALOG)
 
 	for label in [_pop_label, _res_label]:
 		label.add_theme_font_size_override("font_size", 14)
@@ -549,7 +561,7 @@ func open_tactics() -> bool:
 	# 覆盖层方式：不 change_scene，只给 @export 的 seed/domain 赋值后挂到 CanvasLayer。
 	overlay.set("seed", RunCfg.seed_value)
 	overlay.set("domain", actual_domain)
-	_panel_layer.add_child(overlay)
+	_tactics_layer.add_child(overlay)
 	overlay.connect("closed", _on_tactics_closed)
 	_tactics = overlay
 	_auto_accum = 0.0
@@ -851,12 +863,16 @@ func _setup_tutorial_ui() -> void:
 	mgr.register_target("btn_forge_or_imprint", _panel_buttons["forge"])
 	mgr.register_target("btn_dispatch_vanguard", _panel_buttons["vanguard"])
 
-	if _tutorial_layer != null:
+	if _quest_layer != null:
 		_tutorial_highlight = TUTORIAL_HIGHLIGHT_SCENE.instantiate() as Control
 		_tutorial_checklist = TUTORIAL_CHECKLIST_SCENE.instantiate() as Control
+		UiLayers.apply_z_index(_tutorial_checklist, UiLayers.HUD_QUEST)
+		UiLayers.apply_z_index(_tutorial_highlight, UiLayers.HUD_HIGHLIGHT)
+		_quest_layer.add_child(_tutorial_highlight)
+		_quest_layer.add_child(_tutorial_checklist)
+	if _tutorial_layer != null:
 		_tutorial_modal = TUTORIAL_TIP_MODAL_SCENE.instantiate() as Control
-		_tutorial_layer.add_child(_tutorial_highlight)
-		_tutorial_layer.add_child(_tutorial_checklist)
+		UiLayers.apply_z_index(_tutorial_modal, UiLayers.MODAL_DIALOG)
 		_tutorial_layer.add_child(_tutorial_modal)
 
 	mgr.start_tutorial(RunCfg.skip_tutorial)
@@ -874,7 +890,7 @@ func _apply_glossary_tooltips() -> void:
 
 func _on_tutorial_focus_world(tile_x: float, tile_y: float) -> void:
 	if _map_view != null and _map_view.has_method("focus_tile"):
-		_map_view.focus_tile(tile_x, tile_y, 0.85)
+		_map_view.focus_tile(tile_x, tile_y, 2.2)
 
 
 func _refresh_tutorial_marker() -> void:

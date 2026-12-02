@@ -15,6 +15,7 @@ signal highlight_target_changed(target_key: String, target_control: Control)
 
 const CONFIG_PATH := "res://data/tutorial_steps.json"
 const DEFAULT_SAVE_PATH := "user://tutorial_progress.json"
+const UiLayers := preload("res://scripts/ui_layers.gd")
 const TOOLTIP_POPUP_SCENE := preload("res://scenes/ui/tutorial/tutorial_tooltip_popup.tscn")
 
 const EVENT_KIND_TO_NAME := {
@@ -68,7 +69,7 @@ func _setup_tooltip_layer() -> void:
 		return
 	_tooltip_layer = CanvasLayer.new()
 	_tooltip_layer.name = "TooltipLayer"
-	_tooltip_layer.layer = 100
+	UiLayers.apply_canvas_layer(_tooltip_layer, UiLayers.TOOLTIP)
 	add_child(_tooltip_layer)
 	_tooltip_popup = TOOLTIP_POPUP_SCENE.instantiate() as Control
 	if _tooltip_popup != null:

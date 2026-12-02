@@ -125,11 +125,19 @@ func is_modal_open() -> bool:
 
 func _on_inspect_pressed() -> void:
 	if _manager != null:
-		if bool(_current.get("focus_camera_on_event", false)) and _current_event.has("pos_x") and _current_event.has("pos_y"):
-			_manager.focus_world_requested.emit(
-				float(_current_event.get("pos_x", 0)),
-				float(_current_event.get("pos_y", 0))
-			)
+		if bool(_current.get("focus_camera_on_event", false)):
+			if _current_event.has("pos_x") and _current_event.has("pos_y"):
+				_manager.focus_world_requested.emit(
+					float(_current_event.get("pos_x", 0)),
+					float(_current_event.get("pos_y", 0))
+				)
+			elif _current_event.has("x") and _current_event.has("y"):
+				_manager.focus_world_requested.emit(
+					float(_current_event.get("x", 0)),
+					float(_current_event.get("y", 0))
+				)
+			else:
+				_manager.request_focus_on_current_target()
 		else:
 			var target_key := String(_current.get("ui_target_key", ""))
 			if not target_key.is_empty():

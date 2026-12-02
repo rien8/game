@@ -11,7 +11,7 @@ extends Camera2D
 const TILE_PX := 8.0
 const PAN_SPEED := 600.0
 const ZOOM_MIN := 0.25
-const ZOOM_MAX := 2.0
+const ZOOM_MAX := 4.0
 const ZOOM_STEP := 1.12
 const DEFAULT_ZOOM := 0.5
 

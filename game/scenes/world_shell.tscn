@@ -22,6 +22,7 @@ mouse_filter = 2
 color = Color(0.045, 0.055, 0.065, 1)
 
 [node name="MapPanel" type="PanelContainer" parent="."]
+z_index = 0
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -40,6 +41,7 @@ size = Vector2i(1280, 720)
 render_target_update_mode = 4
 
 [node name="HudOverlay" type="Control" parent="."]
+z_index = 10
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -147,6 +149,7 @@ text = "⚙ 菜单"
 
 [node name="StatsPanel" type="PanelContainer" parent="HudOverlay"]
 visible = false
+z_index = 15
 layout_mode = 1
 offset_left = 16.0
 offset_top = 64.0
@@ -192,6 +195,7 @@ autowrap_mode = 2
 
 [node name="InspectorCard" type="PanelContainer" parent="HudOverlay"]
 visible = false
+z_index = 15
 layout_mode = 1
 offset_left = 16.0
 offset_top = 64.0
@@ -411,8 +415,14 @@ size = Vector2i(560, 200)
 dialog_text = "世界生成失败。"
 dialog_autowrap = true
 
+[node name="QuestLayer" type="CanvasLayer" parent="."]
+layer = 15
+
 [node name="PanelLayer" type="CanvasLayer" parent="."]
-layer = 10
+layer = 40
+
+[node name="TacticsLayer" type="CanvasLayer" parent="."]
+layer = 50
 
 [node name="TutorialLayer" type="CanvasLayer" parent="."]
-layer = 20
+layer = 60

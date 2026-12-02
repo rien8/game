@@ -356,11 +356,17 @@ func focus_player() -> void:
 
 
 ## 引导/事件定位：把相机聚焦到指定格坐标，并在缩放过小时适当拉近。
-func focus_tile(tile_x: float, tile_y: float, min_zoom: float = 0.85) -> void:
+func focus_tile(tile_x: float, tile_y: float, min_zoom: float = 2.2) -> void:
 	if _camera == null:
 		return
-	if _camera.get_zoom_level() < min_zoom:
-		_camera.set_zoom_level(min_zoom)
+	var target_zoom := min_zoom
+	if _camera.is_inside_tree():
+		var vp_size: Vector2 = _camera.get_viewport_rect().size
+		if vp_size.x > 0.0:
+			target_zoom = maxf(target_zoom, vp_size.x / (64.0 * float(TILE_PX)))
+	target_zoom = clampf(target_zoom, _camera.ZOOM_MIN, _camera.ZOOM_MAX)
+	if _camera.get_zoom_level() < target_zoom:
+		_camera.set_zoom_level(target_zoom)
 	_camera.focus_on(tile_x + 0.5, tile_y + 0.5, float(TILE_PX))
 
 
