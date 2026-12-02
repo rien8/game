@@ -33,6 +33,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <expected>
 #include <span>
 #include <vector>
@@ -184,6 +185,46 @@ void push_surge_event(std::vector<SurgeEvent>& events, SurgeEvent::Kind kind, co
 	return changed;
 }
 
+[[nodiscard]] std::expected<QiSurgeId, core::Error> commit_surge(
+	HeavenState& state,
+	core::Rng& rng,
+	Tick tick,
+	const HeavenConfig& config,
+	TilePos center,
+	int32_t radius
+) noexcept {
+	const uint32_t raw_id = state.next_surge_raw_id;
+	++state.next_surge_raw_id; // 回绕到 0 时由调用方检查拒绝
+
+	QiSurge surge{};
+	surge.id = QiSurgeId::from(raw_id);
+	surge.center = center;
+	surge.radius = static_cast<uint8_t>(radius);
+	surge.warn_ticks = config.surge_warn_ticks;
+	surge.active_ticks = config.surge_active_ticks;
+	surge.elapsed = 0;
+	surge.phase = SurgePhase::Warning;
+	surge.treasures = {};
+	surge.treasure_count = 0;
+	surge.contested_by = 0; // 争夺势力数由上层 AI 层回填，本模块不读势力数据
+
+	const int32_t pick = rng.range(static_cast<int32_t>(detail::TREASURE_PICK_MIN),
+								   static_cast<int32_t>(detail::TREASURE_PICK_MAX));
+	const int32_t pick_clamped = std::clamp(pick, 1, static_cast<int32_t>(TREASURE_SLOTS));
+	surge.treasure_count = static_cast<uint8_t>(pick_clamped);
+	for (std::size_t i = 0; i < static_cast<std::size_t>(surge.treasure_count); ++i) {
+		surge.treasures[i] = static_cast<TreasureKind>(rng.below(static_cast<uint32_t>(TreasureKind::Count)));
+	}
+
+	state.surges.push_back(surge);
+
+	const int64_t raw_interval = static_cast<int64_t>(
+		rng.range(interval_bound(config.surge_interval_min), interval_bound(config.surge_interval_max))
+	);
+	state.next_surge_tick = tick + surge_period_ticks(raw_interval, config.surge_frequency_mul);
+	return surge.id;
+}
+
 } // namespace
 
 std::expected<QiSurgeId, core::Error> schedule_surge(
@@ -228,36 +269,99 @@ std::expected<QiSurgeId, core::Error> schedule_surge(
 		}
 	}
 
-	const uint32_t raw_id = state.next_surge_raw_id;
-	++state.next_surge_raw_id; // 回绕到 0 时由本函数开头的检查拒绝
+	return commit_surge(state, rng, tick, config, candidates[best].pos, radius);
+}
 
-	QiSurge surge{};
-	surge.id = QiSurgeId::from(raw_id);
-	surge.center = candidates[best].pos;
-	surge.radius = static_cast<uint8_t>(radius);
-	surge.warn_ticks = config.surge_warn_ticks;
-	surge.active_ticks = config.surge_active_ticks;
-	surge.elapsed = 0;
-	surge.phase = SurgePhase::Warning;
-	surge.treasures = {};
-	surge.treasure_count = 0;
-	surge.contested_by = 0; // 争夺势力数由上层 AI 层回填，本模块不读势力数据
-
-	const int32_t pick = rng.range(static_cast<int32_t>(detail::TREASURE_PICK_MIN),
-								   static_cast<int32_t>(detail::TREASURE_PICK_MAX));
-	const int32_t pick_clamped = std::clamp(pick, 1, static_cast<int32_t>(TREASURE_SLOTS));
-	surge.treasure_count = static_cast<uint8_t>(pick_clamped);
-	for (std::size_t i = 0; i < static_cast<std::size_t>(surge.treasure_count); ++i) {
-		surge.treasures[i] = static_cast<TreasureKind>(rng.below(static_cast<uint32_t>(TreasureKind::Count)));
+std::expected<QiSurgeId, core::Error> schedule_surge_near(
+	HeavenState& state,
+	const WorldMap& map,
+	core::Rng& rng,
+	Tick tick,
+	const HeavenConfig& config,
+	TilePos anchor,
+	int32_t min_radius,
+	int32_t max_radius
+) noexcept {
+	if (state.next_surge_raw_id == 0u) {
+		return std::unexpected(Error::CapacityExceeded);
+	}
+	const uint32_t width = map.width();
+	const uint32_t height = map.height();
+	if (width == 0u || height == 0u
+		|| map.tiles().size() < static_cast<std::size_t>(width) * static_cast<std::size_t>(height)) {
+		return std::unexpected(Error::InvalidState);
 	}
 
-	state.surges.push_back(surge);
+	const int32_t w = static_cast<int32_t>(width);
+	const int32_t h = static_cast<int32_t>(height);
+	const int32_t lo_r = std::max(1, min_radius);
+	const int32_t hi_r = std::max(lo_r, max_radius);
 
-	const int64_t raw_interval = static_cast<int64_t>(
-		rng.range(interval_bound(config.surge_interval_min), interval_bound(config.surge_interval_max))
-	);
-	state.next_surge_tick = tick + surge_period_ticks(raw_interval, config.surge_frequency_mul);
-	return surge.id;
+	const int32_t radius_lo = std::clamp(
+		static_cast<int32_t>(config.surge_radius_min), 1, detail::MAX_SURGE_RADIUS_TILES);
+	const int32_t radius_hi = std::clamp(
+		static_cast<int32_t>(config.surge_radius_max), radius_lo, detail::MAX_SURGE_RADIUS_TILES);
+	const int32_t radius = rng.range(radius_lo, radius_hi);
+
+	std::array<CandidateScore, SURGE_SAMPLE_COUNT> candidates{};
+	std::size_t collected = 0;
+
+	const auto try_collect = [&](int32_t r_min, int32_t r_max, uint32_t attempts) noexcept {
+		for (uint32_t i = 0; i < attempts && collected < candidates.size(); ++i) {
+			const int32_t dx = rng.range(-r_max, r_max);
+			const int32_t dy = rng.range(-r_max, r_max);
+			const int32_t dist = std::max(std::abs(dx), std::abs(dy));
+			if (dist < r_min) {
+				continue;
+			}
+			const TilePos pos{.x = anchor.x + dx, .y = anchor.y + dy};
+			if (!core::tile_in_bounds(pos, w, h)) {
+				continue;
+			}
+			if (map.tile_at(pos.x, pos.y).biome == core::world::Biome::Water) {
+				continue;
+			}
+			candidates[collected] = score_candidate(map, pos, radius);
+			++collected;
+		}
+	};
+
+	try_collect(lo_r, hi_r, 64u);
+	if (collected == 0) {
+		try_collect(1, hi_r + 4, 64u);
+	}
+
+	TilePos chosen = anchor;
+	if (collected > 0) {
+		std::size_t best = 0;
+		for (std::size_t i = 1; i < collected; ++i) {
+			if (candidates[i].weight > candidates[best].weight) {
+				best = i;
+			}
+		}
+		chosen = candidates[best].pos;
+	} else {
+		// 极端纯水地图兜底：向最近陆地格回退。
+		for (int32_t r = 1; r <= hi_r + 8; ++r) {
+			bool found = false;
+			for (int32_t dy = -r; dy <= r && !found; ++dy) {
+				for (int32_t dx = -r; dx <= r; ++dx) {
+					const TilePos pos{.x = anchor.x + dx, .y = anchor.y + dy};
+					if (core::tile_in_bounds(pos, w, h)
+						&& map.tile_at(pos.x, pos.y).biome != core::world::Biome::Water) {
+						chosen = pos;
+						found = true;
+						break;
+					}
+				}
+			}
+			if (found) {
+				break;
+			}
+		}
+	}
+
+	return commit_surge(state, rng, tick, config, chosen, radius);
 }
 
 void step_surges(

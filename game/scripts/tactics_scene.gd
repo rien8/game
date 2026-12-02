@@ -170,6 +170,32 @@ func _ready() -> void:
 	else:
 		_refresh_all()
 	_result_overlay.hide()
+	var mgr := get_node_or_null("/root/TutorialManager")
+	if mgr != null:
+		if _swap_button != null:
+			mgr.register_target("panel_squad_equip", _swap_button)
+		mgr.notify_weapon_roles_equipped(_count_player_weapon_roles())
+
+
+func _exit_tree() -> void:
+	var mgr := get_node_or_null("/root/TutorialManager")
+	if mgr != null and _swap_button != null:
+		mgr.unregister_target("panel_squad_equip", _swap_button)
+
+
+func _count_player_weapon_roles() -> int:
+	if _battle == null:
+		return 0
+	var seen := {}
+	var count := int(_battle.unit_count())
+	for idx in range(count):
+		var info: Dictionary = _battle.unit_info(idx)
+		if int(info.get("team", 1)) != 0:
+			continue
+		var weapon := int(info.get("weapon", -1))
+		if weapon >= 0:
+			seen[weapon] = true
+	return seen.size()
 
 
 ## 注入外部建好的战斗（headless 冒烟 / 截图脚本在入树前或入树后调用均可）。

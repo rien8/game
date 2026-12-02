@@ -241,10 +241,33 @@ custom_minimum_size = Vector2(140, 48)
 layout_mode = 2
 text = "推进 1 天"
 
-[node name="PauseButton" type="Button" parent="Margin/Layout/Footer"]
-custom_minimum_size = Vector2(120, 48)
+[node name="SpeedControls" type="HBoxContainer" parent="Margin/Layout/Footer"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="PauseButton" type="Button" parent="Margin/Layout/Footer/SpeedControls"]
+custom_minimum_size = Vector2(96, 48)
 layout_mode = 2
 text = "暂停"
+
+[node name="Speed1xButton" type="Button" parent="Margin/Layout/Footer/SpeedControls"]
+custom_minimum_size = Vector2(56, 48)
+layout_mode = 2
+toggle_mode = true
+button_pressed = true
+text = "1×"
+
+[node name="Speed2xButton" type="Button" parent="Margin/Layout/Footer/SpeedControls"]
+custom_minimum_size = Vector2(56, 48)
+layout_mode = 2
+toggle_mode = true
+text = "2×"
+
+[node name="Speed4xButton" type="Button" parent="Margin/Layout/Footer/SpeedControls"]
+custom_minimum_size = Vector2(56, 48)
+layout_mode = 2
+toggle_mode = true
+text = "4×"
 
 [node name="FooterSpacer" type="Control" parent="Margin/Layout/Footer"]
 layout_mode = 2
@@ -271,3 +294,6 @@ dialog_autowrap = true
 
 [node name="PanelLayer" type="CanvasLayer" parent="."]
 layer = 10
+
+[node name="TutorialLayer" type="CanvasLayer" parent="."]
+layer = 20

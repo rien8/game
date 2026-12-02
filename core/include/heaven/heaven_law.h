@@ -80,6 +80,18 @@ struct SurgeEvent {
 	const HeavenConfig& config
 ) noexcept;
 
+// 在 anchor 的 [min_radius, max_radius] Chebyshev 环带内按同样灵气-熵口径调度一次聚灵。
+[[nodiscard]] std::expected<QiSurgeId, core::Error> schedule_surge_near(
+	HeavenState& state,
+	const WorldMap& map,
+	core::Rng& rng,
+	Tick tick,
+	const HeavenConfig& config,
+	TilePos anchor,
+	int32_t min_radius,
+	int32_t max_radius
+) noexcept;
+
 // 推进所有聚灵点：预警 → 爆发 → 消退；到期移出并追加事件。
 void step_surges(
 	HeavenState& state,

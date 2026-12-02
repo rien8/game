@@ -1,0 +1,90 @@
+{
+  "mainline_steps": [
+    {
+      "step_id": "step_01_camera_speed",
+      "phase": 1,
+      "title": "巡视大荒与节律",
+      "objective": "拖拽或缩放地图观察聚落，并尝试切换一次时间倍速",
+      "tip_text": "身为部族首领，可随时暂停谋划，或开启高倍速推进岁月流转。",
+      "ui_target_key": "speed_controls",
+      "pause_world": false,
+      "complete_type": "ui_signal",
+      "complete_key": "camera_and_speed_used",
+      "reward": { "food": 15, "wood": 15 }
+    },
+    {
+      "step_id": "step_02_tribe_focus",
+      "phase": 1,
+      "title": "确立部族方略",
+      "objective": "打开首领决策面板，为部落选定一项优先发展方向",
+      "tip_text": "首领只需定下大方向（农耕、狩猎、工匠或巫祝），族人便会依循本能自主劳作运转。",
+      "ui_target_key": "btn_chieftain_focus",
+      "pause_world": false,
+      "complete_type": "state_snapshot",
+      "complete_key": "has_selected_focus",
+      "reward": { "food": 20, "wood": 20 }
+    },
+    {
+      "step_id": "step_03_weapon_roles",
+      "phase": 2,
+      "title": "授兵定职",
+      "objective": "在战前编队中为族人装备不同武器（盾/弓/近战/巫杖）",
+      "tip_text": "洪荒人族本无固定职业：持盾者为坦，执弓者为远程，握杖者施巫法。依族人属性与血脉灵活配装。",
+      "ui_target_key": "panel_squad_equip",
+      "pause_world": true,
+      "complete_type": "state_snapshot",
+      "complete_key": "equipped_weapon_roles >= 2",
+      "reward": { "food": 15, "wood": 25 }
+    },
+    {
+      "step_id": "step_04_first_hunt",
+      "phase": 2,
+      "title": "初试围猎",
+      "objective": "派遣小队迎击聚落外围现身的山海异兽，并在战棋中取胜",
+      "tip_text": "战棋博弈重在站位：前排持盾卡位拉仇恨，后排远程与巫法集火输出，切忌孤军深入。",
+      "ui_target_key": "world_first_beast_marker",
+      "pause_world": true,
+      "complete_type": "state_snapshot",
+      "complete_key": "battles_won >= 1",
+      "reward": { "food": 30, "wood": 20 }
+    },
+    {
+      "step_id": "step_05_harvest_power",
+      "phase": 2,
+      "title": "弑兽夺能",
+      "objective": "使用战利品锻造一件装备，或为族人铭刻血脉/兽纹",
+      "tip_text": "人族乃空器之躯，猎杀山海异兽所得兽血骨角，正是部落跨越天堑、代代变强的根基。",
+      "ui_target_key": "btn_forge_or_imprint",
+      "pause_world": false,
+      "complete_type": "state_snapshot",
+      "complete_key": "has_crafted_or_imprinted",
+      "reward": { "food": 25, "wood": 25 }
+    }
+  ],
+  "jit_tips": [
+    {
+      "jit_id": "jit_spirit_gather",
+      "trigger_event": "MILESTONE_FIRST_SPIRIT_GATHER",
+      "title": "天道异象 · 野外聚灵",
+      "body": "荒野某处忽生聚灵异象，清气涌动、灵植与异兽随之汇聚。可派精锐小队前往争夺机缘，或规划后续拓荒路线。",
+      "focus_camera_on_event": true,
+      "pause_world": true
+    },
+    {
+      "jit_id": "jit_vanguard_unlock",
+      "trigger_event": "STATE_SURPLUS_FOR_VANGUARD",
+      "title": "部族扩张 · 派遣先遣者",
+      "body": "部落粮草与人丁渐丰，现可组建「先遣者」小队奔赴荒野良地建立分聚落，形成多城协同之势。",
+      "ui_target_key": "btn_dispatch_vanguard",
+      "pause_world": false
+    },
+    {
+      "jit_id": "jit_tribulation_warn",
+      "trigger_event": "MILESTONE_FIRST_TRIBULATION_WARN",
+      "title": "苍穹示警 · 个体天罚",
+      "body": "有强者突破桎梏或异兽进化出新能，引动天罚雷劫！\n【安心提示】天雷仅精准锁定渡劫个体，绝不会劈毁聚落建筑。请做好护法准备，或趁异兽渡劫重创之际围猎夺宝。",
+      "focus_camera_on_event": true,
+      "pause_world": true
+    }
+  ]
+}

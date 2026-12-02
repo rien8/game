@@ -11,6 +11,7 @@ static var scale: int = 1
 static var population: int = 15
 static var difficulty: int = 1
 static var seed_value: int = 0
+static var skip_tutorial: bool = false
 
 ## 天命气运收支（口径与 core::sim::validate_start_config 一致）。
 static var fate_granted: int = DEFAULT_FATE_POINTS
@@ -32,6 +33,7 @@ static func reset() -> void:
 	population = 15
 	difficulty = 1
 	seed_value = 0
+	skip_tutorial = false
 	fate_granted = DEFAULT_FATE_POINTS
 	fate_spent = 0
 	fate_remaining = DEFAULT_FATE_POINTS

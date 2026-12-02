@@ -48,6 +48,9 @@ struct StartConfig {
 	// true 时玩家聚落的围猎与兽袭改走 tactics::run_hunt（AI vs AI）并回写世界；
 	// AI 邻族兽袭仍走抽象结算（性能）。
 	bool tactical_battles{false};
+
+	// 新手保底开局：仅保证首猎低阶异兽与首次近距聚灵，不含任何引导文案/教程逻辑。
+	bool tutorial_safe_start{false};
 };
 
 struct StartConfigValidation {

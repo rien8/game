@@ -53,6 +53,21 @@ struct SimStats {
 	float prestige_player{};
 };
 
+// 引导/UI 层只读状态快照（纯数值与布尔标记，不含任何引导文案）。
+struct TutorialStateSnapshot {
+	bool has_selected_focus{false};
+	uint32_t equipped_weapon_roles{0};
+	uint32_t battles_won{0};
+	bool has_crafted_or_imprinted{false};
+	uint32_t sub_tribe_count{0};
+	bool has_surplus_for_vanguard{false};
+	core::BeastId tutorial_beast{};
+	bool tutorial_beast_alive{false};
+	TilePos tutorial_beast_pos{};
+	SettlementId capital_id{};
+	TilePos capital_pos{};
+};
+
 class WorldSim {
 public:
 	WorldSim() noexcept = default;
@@ -85,6 +100,8 @@ public:
 	[[nodiscard]] const EventLog& events() const noexcept { return m_events; }
 	[[nodiscard]] const core::agent::UtilityAi& utility_ai() const noexcept { return m_ai; }
 	[[nodiscard]] SimStats stats() const noexcept;
+	[[nodiscard]] TutorialStateSnapshot tutorial_state() const noexcept;
+	[[nodiscard]] bool grant_starting_supplies(int32_t grain, int32_t wood) noexcept;
 	[[nodiscard]] Snapshot snapshot() const;
 	[[nodiscard]] uint64_t state_hash() const noexcept;
 
@@ -165,6 +182,20 @@ private:
 	uint64_t m_raid_count{0};
 	uint64_t m_births{0};
 	uint64_t m_deaths{0};
+
+	struct MilestoneTracker {
+		bool focus_selected{false};
+		bool first_spirit_gather_emitted{false};
+		bool first_tribulation_warn_emitted{false};
+		bool first_battle_win_emitted{false};
+		bool first_sub_tribe_built_emitted{false};
+		bool first_hunt_beast_spawned{false};
+		bool first_surge_guided{false};
+		uint32_t battles_won{0};
+		bool crafted_or_imprinted{false};
+		core::BeastId tutorial_beast{};
+	};
+	MilestoneTracker m_milestones{};
 };
 
 } // namespace core::sim

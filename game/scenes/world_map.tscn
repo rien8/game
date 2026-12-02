@@ -15,6 +15,11 @@ scale = Vector2(8, 8)
 
 [node name="TerritoryLayer" type="Node2D" parent="."]
 
+[node name="PropsLayer" type="Node2D" parent="."]
+
+[node name="PropsMesh" type="MultiMeshInstance2D" parent="PropsLayer"]
+texture_filter = 2
+
 [node name="EntityLayer" type="Node2D" parent="."]
 
 [node name="BeastMesh" type="MultiMeshInstance2D" parent="EntityLayer"]

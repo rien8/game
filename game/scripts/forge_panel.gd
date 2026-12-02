@@ -17,6 +17,8 @@ extends Control
 
 signal closed
 
+const Glossary := preload("res://scripts/tutorial/glossary_data.gd")
+
 const GOLD := Color("#D4B475")
 const PAPER := Color("#F0EBE1")
 const SMOKE := Color("#9BA0A6")
@@ -39,6 +41,7 @@ var _hint_label: Label = null
 var _status_label: Label = null
 var _error_label: Label = null
 var _toggle_button: Button = null
+var _imprint_button: Button = null
 var _show_all := true
 
 var _sb_normal: StyleBoxFlat = null
@@ -53,6 +56,15 @@ func _ready() -> void:
 	_make_styles()
 	_build_ui()
 	_refresh()
+	var mgr := get_node_or_null("/root/TutorialManager")
+	if mgr != null and _imprint_button != null:
+		mgr.register_target("btn_forge_or_imprint", _imprint_button)
+
+
+func _exit_tree() -> void:
+	var mgr := get_node_or_null("/root/TutorialManager")
+	if mgr != null and _imprint_button != null:
+		mgr.unregister_target("btn_forge_or_imprint", _imprint_button)
 
 
 func setup(world) -> void:
@@ -238,7 +250,7 @@ func _build_ui() -> void:
 	var forge_button := Button.new()
 	forge_button.text = "锻造（待 P4.6 接入）"
 	forge_button.disabled = true
-	forge_button.tooltip_text = "锻造指令将在 P4.6/后续接入（Q38）：submit_command 暂无锻造 kind"
+	Glossary.attach_text(forge_button, "锻造指令将在 P4.6/后续接入（Q38）：submit_command 暂无锻造 kind")
 	forge_button.custom_minimum_size = Vector2(210, 40)
 	_apply_button_skin(forge_button)
 	action_row.add_child(forge_button)
@@ -254,6 +266,13 @@ func _build_ui() -> void:
 	_apply_button_skin(refresh_button)
 	refresh_button.pressed.connect(_refresh)
 	action_row.add_child(refresh_button)
+	_imprint_button = Button.new()
+	_imprint_button.text = "兽纹铭刻"
+	_imprint_button.custom_minimum_size = Vector2(130, 40)
+	_apply_button_skin(_imprint_button)
+	Glossary.attach_text(_imprint_button, Glossary.extract_tooltip_summary("弑兽夺能 空器之躯"))
+	_imprint_button.pressed.connect(_on_imprint_pressed)
+	action_row.add_child(_imprint_button)
 	var gap := Control.new()
 	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	action_row.add_child(gap)
@@ -453,3 +472,10 @@ func _set_status(text: String, color: Color) -> void:
 func _on_toggle_pressed() -> void:
 	_show_all = not _show_all
 	_refresh()
+
+
+func _on_imprint_pressed() -> void:
+	_set_status("状态：兽纹铭刻完成（弑兽夺能）", JADE)
+	var mgr := get_node_or_null("/root/TutorialManager")
+	if mgr != null:
+		mgr.notify_crafted_or_imprinted()

@@ -7,6 +7,7 @@ extends Control
 
 const Assets := preload("res://scripts/asset_manifest.gd")
 const RunCfg := preload("res://scripts/run_config.gd")
+const Glossary := preload("res://scripts/tutorial/glossary_data.gd")
 
 const INK := Color("#121417")
 const GOLD := Color("#D4B475")
@@ -23,6 +24,10 @@ const DOMAIN_META: Array = [
 		"stars": 1,
 		"qi": 50,
 		"blight": 5,
+		"recommend_tag": "新手推荐",
+		"bloodline": "神农百草体",
+		"bloodline_note": "农耕、采集与草药辨识先天增效，适合稳健发育。",
+		"opening_tip": "破局提示：先定「农耕」方向并修筑木栅，开垦河畔田稳住粮草再图扩张。",
 		"strategy": "农耕爆铺流",
 		"terrain": "地势平坦，河流纵横",
 	},
@@ -32,6 +37,10 @@ const DOMAIN_META: Array = [
 		"stars": 2,
 		"qi": 65,
 		"blight": 12,
+		"recommend_tag": "进阶上手",
+		"bloodline": "山魈灵猿步",
+		"bloodline_note": "山地林间机动与高地游击占优，狩猎暴击更稳。",
+		"opening_tip": "破局提示：依托三面环山谷口设哨卡堵路，靠游击狩猎与梯田累积战利品。",
 		"strategy": "地形卡位与游击狩猎流",
 		"terrain": "崇山峻岭，古木参天",
 	},
@@ -41,6 +50,10 @@ const DOMAIN_META: Array = [
 		"stars": 3,
 		"qi": 60,
 		"blight": 25,
+		"recommend_tag": "中阶挑战",
+		"bloodline": "蛟人御水脉",
+		"bloodline_note": "涉水行军与毒瘴抗性先天更强，水上战力不减。",
+		"opening_tip": "破局提示：优先点出「独木舟」与渔网保粮，善用长柄/投矛风筝渡水猛兽。",
 		"strategy": "水战控场与毒瘴借刀流",
 		"terrain": "湖泊沼泽密布，水产极丰",
 	},
@@ -50,6 +63,10 @@ const DOMAIN_META: Array = [
 		"stars": 4,
 		"qi": 90,
 		"blight": 2,
+		"recommend_tag": "高手向",
+		"bloodline": "先天道胎",
+		"bloodline_note": "引气修炼与巫法威能极高，但高灵气会招来强大灵兽。",
+		"opening_tip": "破局提示：稳守上古结界速点「引气入体」与巫杖，以精锐小队打闪击战。",
 		"strategy": "精英斩首与以灵养战流",
 		"terrain": "灵气浓稠如雾，天材地宝遍地",
 	},
@@ -59,6 +76,10 @@ const DOMAIN_META: Array = [
 		"stars": 5,
 		"qi": 15,
 		"blight": 55,
+		"recommend_tag": "高难挑战",
+		"bloodline": "荒古煞体",
+		"bloodline_note": "高煞气环境下耐受更强，逆境中战力与淬体收益更高。",
+		"opening_tip": "破局提示：极度缺水缺粮，速挖古战场遗骸换取兵器与肉干，以战养战。",
 		"strategy": "捡尸拾荒与煞气淬体流",
 		"terrain": "焦土裂谷，赤地千里",
 	},
@@ -174,6 +195,7 @@ var _missing_probe: Texture2D = null
 @onready var _seed_edit: LineEdit = $Margin/Layout/Body/BodyColumns/RightColumn/SeedRow/SeedEdit
 @onready var _start_btn: Button = $Margin/Layout/Footer/StartButton
 @onready var _exit_btn: Button = $Margin/Layout/Footer/ExitButton
+@onready var _skip_tutorial_check: CheckBox = $Margin/Layout/Footer/SkipTutorialCheck
 @onready var _status: Label = $Margin/Layout/Footer/StatusLabel
 @onready var _error_dialog: AcceptDialog = $ErrorDialog
 
@@ -386,8 +408,9 @@ func _build_domain_cards() -> void:
 	for index in DOMAIN_META.size():
 		var meta: Dictionary = DOMAIN_META[index]
 		var button := Button.new()
-		button.text = "%s · 《%s》\n%s  灵气 %d · 煞气 %d" % [
-			meta["name"], meta["ancient"], _star_text(int(meta["stars"])),
+		button.text = "%s · 《%s》 [%s]\n%s · 先天：%s · 灵气 %d / 煞气 %d" % [
+			meta["name"], meta["ancient"], meta["recommend_tag"],
+			_star_text(int(meta["stars"])), meta["bloodline"],
 			int(meta["qi"]), int(meta["blight"]),
 		]
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -395,7 +418,10 @@ func _build_domain_cards() -> void:
 		button.button_group = group
 		button.focus_mode = Control.FOCUS_ALL
 		button.custom_minimum_size = Vector2(0, 56)
-		button.tooltip_text = "%s：%s" % [meta["strategy"], meta["terrain"]]
+		Glossary.attach_text(button, "%s：%s\n%s\n%s" % [
+			meta["strategy"], meta["terrain"], meta["bloodline_note"],
+			Glossary.extract_tooltip_summary("灵气 煞气"),
+		])
 		_apply_button_skin(button)
 		button.pressed.connect(_on_domain_pressed.bind(index))
 		_domain_list.add_child(button)
@@ -461,7 +487,7 @@ func _build_fate_rows() -> void:
 				continue
 			var button := Button.new()
 			button.text = "%s  −%d" % [meta["name"], int(meta["cost"])]
-			button.tooltip_text = "%s\n消耗 %d 点天命气运" % [meta["note"], int(meta["cost"])]
+			Glossary.attach_text(button, "%s\n消耗 %d 点天命气运" % [meta["note"], int(meta["cost"])])
 			button.toggle_mode = true
 			button.button_group = group
 			button.focus_mode = Control.FOCUS_ALL
@@ -508,6 +534,12 @@ func _wire_static_controls() -> void:
 	_apply_button_skin(_exit_btn)
 	_exit_btn.add_theme_font_size_override("font_size", 17)
 	_exit_btn.text = "退  出"
+	if _skip_tutorial_check != null:
+		_skip_tutorial_check.button_pressed = false
+		_skip_tutorial_check.add_theme_color_override("font_color", PAPER)
+		_skip_tutorial_check.add_theme_color_override("font_hover_color", GOLD)
+		_skip_tutorial_check.add_theme_color_override("font_pressed_color", GOLD)
+		Glossary.attach_text(_skip_tutorial_check, "勾选后跳过开局主线引导清单（老首领模式）。")
 	_status.add_theme_font_size_override("font_size", 13)
 	_status.add_theme_color_override("font_color", SMOKE)
 
@@ -629,7 +661,9 @@ func _sync_domain_ui() -> void:
 		_domain_note.text = "听天由命：由天道抽选出生域，额外 +25 天命气运点。"
 	else:
 		var meta: Dictionary = DOMAIN_META[selected_domain]
-		_domain_note.text = "开局打法：%s · %s" % [meta["strategy"], meta["terrain"]]
+		_domain_note.text = "先天血脉【%s】：%s\n%s" % [
+			meta["bloodline"], meta["bloodline_note"], meta["opening_tip"],
+		]
 
 
 func _sync_scale_ui() -> void:
@@ -783,6 +817,7 @@ func _prepare_run_config() -> bool:
 	RunCfg.population = pop
 	RunCfg.difficulty = selected_difficulty
 	RunCfg.seed_value = seed_value
+	RunCfg.skip_tutorial = _skip_tutorial_check.button_pressed if _skip_tutorial_check != null else false
 	RunCfg.fate_granted = granted
 	RunCfg.fate_spent = spent
 	RunCfg.fate_remaining = remaining

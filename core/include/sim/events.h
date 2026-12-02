@@ -56,7 +56,13 @@ enum class EventKind : uint8_t {
 	CommandRejected = 44,
 	CommandAccepted = 45,
 
-	Count = 46,
+	// 进程里程碑（供 UI 层触发 Just-in-Time 引导）
+	MilestoneFirstSpiritGather = 50,
+	MilestoneFirstTribulationWarn = 51,
+	MilestoneFirstBattleWin = 52,
+	MilestoneFirstSubTribeBuilt = 53,
+
+	Count = 54,
 };
 
 // Compact event record. Field meaning depends on `kind`:

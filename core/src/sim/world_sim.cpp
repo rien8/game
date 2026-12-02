@@ -548,13 +548,15 @@ std::expected<WorldSim, core::Error> WorldSim::create(const StartConfig& config)
 	// 8) 初始兽群：目标数量按地图面积折算（192×192 ↔ 300 只）。
 	sim.place_beast_spawns();
 
-	// 9) 天道配置：难度缩放异兽强度；首次聚灵在 30~45 天后。
+	// 9) 天道配置：难度缩放异兽强度；首次聚灵在 30~45 天后（保底开局提前到 18~28 天）。
 	sim.m_heaven_config = heaven::HeavenConfig{};
 	sim.m_heaven_config.difficulty_beast_power_mul = difficulty.beast_power_mul;
 	sim.m_heaven_config.tribulation_frequency_mul = config.tuning.tribulation_freq_mul;
 	sim.m_heaven_config.stat_threshold = config.tuning.tribulation_threshold;
 	sim.m_heaven_config.surge_frequency_mul = core::PER_MILLE_ONE;
-	sim.m_heaven.next_surge_tick = static_cast<Tick>(sim.m_rng_heaven.range(30, 45));
+	sim.m_heaven.next_surge_tick = config.tutorial_safe_start
+		? static_cast<Tick>(sim.m_rng_heaven.range(18, 28))
+		: static_cast<Tick>(sim.m_rng_heaven.range(30, 45));
 
 	// 10) 其余子系统默认值。
 	sim.m_ai = agent::UtilityAi{};
@@ -764,7 +766,21 @@ void WorldSim::step_once() noexcept {
 void WorldSim::step_heaven() noexcept {
 	// 1) 聚灵：到点调度一个（周期 30~45 天），再推进所有聚灵点的阶段。
 	if (m_tick >= m_heaven.next_surge_tick) {
-		(void)heaven::schedule_surge(m_heaven, m_map, m_rng_world, m_tick, m_heaven_config);
+		if (m_config.tutorial_safe_start && !m_milestones.first_surge_guided) {
+			(void)heaven::schedule_surge_near(
+				m_heaven,
+				m_map,
+				m_rng_world,
+				m_tick,
+				m_heaven_config,
+				m_player_spawn,
+				6,
+				16
+			);
+			m_milestones.first_surge_guided = true;
+		} else {
+			(void)heaven::schedule_surge(m_heaven, m_map, m_rng_world, m_tick, m_heaven_config);
+		}
 	}
 	std::vector<heaven::SurgeEvent> surge_events{};
 	heaven::step_surges(m_heaven, m_map, m_rng_world, m_tick, m_heaven_config, surge_events);
@@ -791,6 +807,20 @@ void WorldSim::step_heaven() noexcept {
 			static_cast<int32_t>(surge_event.radius),
 			0
 		);
+		if (kind == EventKind::QiSurgeWarned && !m_milestones.first_spirit_gather_emitted) {
+			m_milestones.first_spirit_gather_emitted = true;
+			push_event(
+				m_events,
+				EventKind::MilestoneFirstSpiritGather,
+				m_tick,
+				primary,
+				surge_event.center,
+				TribeId{},
+				SettlementId{},
+				static_cast<int32_t>(surge_event.radius),
+				0
+			);
+		}
 	}
 
 	// 2) 天罚候选：每 30 tick 扫描一次，最多开 1 个新天罚 / tick（避免每天全扫）。
@@ -824,6 +854,20 @@ void WorldSim::step_heaven() noexcept {
 				static_cast<int32_t>(heaven::bolt_count(candidate->tier)),
 				static_cast<int32_t>(candidate->cause)
 			);
+			if (!m_milestones.first_tribulation_warn_emitted) {
+				m_milestones.first_tribulation_warn_emitted = true;
+				push_event(
+					m_events,
+					EventKind::MilestoneFirstTribulationWarn,
+					m_tick,
+					candidate->target,
+					human.pos,
+					human.tribe,
+					human.settlement,
+					static_cast<int32_t>(candidate->target.kind),
+					static_cast<int32_t>(candidate->cause)
+				);
+			}
 		}
 		if (!begun) {
 			for (const agent::Beast& beast : m_beasts.beasts) {
@@ -851,6 +895,20 @@ void WorldSim::step_heaven() noexcept {
 					static_cast<int32_t>(heaven::bolt_count(candidate->tier)),
 					static_cast<int32_t>(candidate->cause)
 				);
+				if (!m_milestones.first_tribulation_warn_emitted) {
+					m_milestones.first_tribulation_warn_emitted = true;
+					push_event(
+						m_events,
+						EventKind::MilestoneFirstTribulationWarn,
+						m_tick,
+						candidate->target,
+						beast.pos,
+						TribeId{},
+						SettlementId{},
+						static_cast<int32_t>(candidate->target.kind),
+						static_cast<int32_t>(candidate->cause)
+					);
+				}
 				break;
 			}
 		}
@@ -1256,6 +1314,90 @@ void WorldSim::step_individuals() noexcept {
 // --- 5) 生态 ---------------------------------------------------------------
 
 void WorldSim::step_ecology() noexcept {
+	// 新手保底开局：前 1~2 分钟内（第 5 天起）在主聚落视野边缘稳刷 1 头低威胁度凶兽作为首猎目标。
+	if (m_config.tutorial_safe_start && !m_milestones.first_hunt_beast_spawned && m_tick >= 5) {
+		m_milestones.first_hunt_beast_spawned = true;
+		TilePos beast_pos{};
+		bool found_pos = false;
+		const int32_t w = static_cast<int32_t>(m_map.width());
+		const int32_t h = static_cast<int32_t>(m_map.height());
+		for (int32_t attempt = 0; attempt < 32; ++attempt) {
+			const int32_t dx = m_rng_agent.range(-6, 6);
+			const int32_t dy = m_rng_agent.range(-6, 6);
+			const int32_t dist = std::max(dx < 0 ? -dx : dx, dy < 0 ? -dy : dy);
+			if (dist < 3) {
+				continue;
+			}
+			const TilePos candidate{.x = m_player_spawn.x + dx, .y = m_player_spawn.y + dy};
+			if (core::tile_in_bounds(candidate, w, h) && tile_is_land(m_map, candidate)) {
+				beast_pos = candidate;
+				found_pos = true;
+				break;
+			}
+		}
+		if (!found_pos) {
+			for (int32_t r = 2; r <= 8 && !found_pos; ++r) {
+				for (int32_t dy = -r; dy <= r && !found_pos; ++dy) {
+					for (int32_t dx = -r; dx <= r; ++dx) {
+						if (std::max(dx < 0 ? -dx : dx, dy < 0 ? -dy : dy) < 2) {
+							continue;
+						}
+						const TilePos candidate{.x = m_player_spawn.x + dx, .y = m_player_spawn.y + dy};
+						if (core::tile_in_bounds(candidate, w, h) && tile_is_land(m_map, candidate)) {
+							beast_pos = candidate;
+							found_pos = true;
+							break;
+						}
+					}
+				}
+			}
+		}
+		if (!found_pos) {
+			beast_pos = choose_cardinal_land(m_map, m_player_spawn);
+		}
+
+		data::Species chosen_species = data::Species::Bo;
+		const data::DomainDef& dom = data::domain_def(m_player_domain);
+		for (uint8_t slot = 0; slot < dom.fauna_count; ++slot) {
+			const data::Species candidate_species = dom.fauna[slot].species;
+			if (data::species_def(candidate_species).tier == data::BeastTier::Fierce) {
+				chosen_species = candidate_species;
+				break;
+			}
+		}
+
+		uint32_t next_raw = m_beasts.next_id.raw();
+		if (next_raw == 0u) {
+			for (const agent::Beast& existing : m_beasts.beasts) {
+				if (existing.id.raw() >= next_raw) {
+					next_raw = existing.id.raw() + 1u;
+				}
+			}
+			if (next_raw == 0u) {
+				next_raw = 1u;
+			}
+		}
+		const core::BeastId assigned_id = core::BeastId::from(next_raw);
+		m_beasts.next_id = core::BeastId::from(next_raw + 1u);
+
+		const uint32_t full_hp = agent::beast_max_hp(chosen_species);
+		const uint32_t low_threat_hp = std::max<uint32_t>(40u, full_hp / 2u);
+		agent::Beast tutorial_beast{};
+		tutorial_beast.id = assigned_id;
+		tutorial_beast.species = chosen_species;
+		tutorial_beast.pos = beast_pos;
+		tutorial_beast.territory_center = beast_pos;
+		tutorial_beast.territory_radius = 2;
+		tutorial_beast.hp_max = low_threat_hp;
+		tutorial_beast.hp = low_threat_hp;
+		tutorial_beast.age_years = 1;
+		tutorial_beast.kills = 0;
+		tutorial_beast.mutation_mask = 0;
+		tutorial_beast.alive = true;
+		m_beasts.beasts.push_back(tutorial_beast);
+		m_milestones.tutorial_beast = assigned_id;
+	}
+
 	agent::step_beast_ecology(
 		m_beasts,
 		m_map,
@@ -1861,6 +2003,7 @@ std::expected<CommandAck, CmdError> WorldSim::apply_command(const Command& comma
 					return std::unexpected{CmdError::NotFound};
 				}
 				player->focus = concrete.focus;
+				m_milestones.focus_selected = true;
 				return accept(EntityRef{.kind = EntityKind::Tribe, .index = player->id.raw()});
 			} else if constexpr (std::is_same_v<CommandType, SetGovernorCmd>) {
 				if (static_cast<std::size_t>(concrete.mode) >=
@@ -2004,6 +2147,20 @@ std::expected<CommandAck, CmdError> WorldSim::apply_command(const Command& comma
 					static_cast<int32_t>(founded->population),
 					static_cast<int32_t>(survivor_count)
 				);
+				if (owner_tribe->is_player && !m_milestones.first_sub_tribe_built_emitted) {
+					m_milestones.first_sub_tribe_built_emitted = true;
+					push_event(
+						m_events,
+						EventKind::MilestoneFirstSubTribeBuilt,
+						m_tick,
+						EntityRef::settlement(founded->id),
+						founded->center,
+						owner_tribe->id,
+						founded->id,
+						static_cast<int32_t>(founded->population),
+						static_cast<int32_t>(survivor_count)
+					);
+				}
 				return accept(EntityRef::settlement(founded->id));
 			} else if constexpr (std::is_same_v<CommandType, PrepareTribulationCmd>) {
 				if (static_cast<std::size_t>(concrete.response) >=
@@ -2064,6 +2221,23 @@ std::expected<CommandAck, CmdError> WorldSim::apply_command(const Command& comma
 						bridge_seed
 					);
 					if (bridged.resolved) {
+						if (bridged.player_won) {
+							++m_milestones.battles_won;
+							if (!m_milestones.first_battle_win_emitted) {
+								m_milestones.first_battle_win_emitted = true;
+								push_event(
+									m_events,
+									EventKind::MilestoneFirstBattleWin,
+									m_tick,
+									EntityRef::beast(concrete.target),
+									beast->pos,
+									origin->owner,
+									origin->id,
+									1,
+									static_cast<int32_t>(bridged.loot_amount)
+								);
+							}
+						}
 						return accept(EntityRef::beast(concrete.target));
 					}
 					// 退回抽象结算：目标可能已被战棋打残？——bridge 失败时无任何写回。
@@ -2135,6 +2309,23 @@ std::expected<CommandAck, CmdError> WorldSim::apply_command(const Command& comma
 					won ? 1 : 0,
 					static_cast<int32_t>(result.loot_units)
 				);
+				if (won) {
+					++m_milestones.battles_won;
+					if (!m_milestones.first_battle_win_emitted) {
+						m_milestones.first_battle_win_emitted = true;
+						push_event(
+							m_events,
+							EventKind::MilestoneFirstBattleWin,
+							m_tick,
+							EntityRef::beast(concrete.target),
+							beast->pos,
+							origin->owner,
+							origin->id,
+							1,
+							static_cast<int32_t>(result.loot_units)
+						);
+					}
+				}
 				return accept(EntityRef::beast(concrete.target));
 			} else if constexpr (std::is_same_v<CommandType, TransferResourceCmd>) {
 				tribe::Settlement* from = find_settlement(concrete.from);
@@ -2258,6 +2449,91 @@ SimStats WorldSim::stats() const noexcept {
 		stats.prestige_player = player->prestige;
 	}
 	return stats;
+}
+
+TutorialStateSnapshot WorldSim::tutorial_state() const noexcept {
+	TutorialStateSnapshot snap{};
+	snap.has_selected_focus = m_milestones.focus_selected;
+	snap.battles_won = m_milestones.battles_won;
+	snap.has_crafted_or_imprinted = m_milestones.crafted_or_imprinted;
+	snap.tutorial_beast = m_milestones.tutorial_beast;
+
+	const tribe::Tribe* player = player_tribe();
+	const TribeId player_id = player != nullptr ? player->id : TribeId{};
+
+	uint32_t role_mask = 0u;
+	for (const agent::Human& human : m_humans) {
+		if (!human.alive || human.tribe != player_id) {
+			continue;
+		}
+		const bool has_weapon =
+			human.loadout.main_hand != data::Weapon::XuanGuiRoundShield || human.loadout.off_hand_used;
+		if (has_weapon) {
+			const data::CombatRole role = agent::derive_role(human.loadout);
+			const uint32_t bit = static_cast<uint32_t>(role);
+			if (bit < 32u) {
+				role_mask |= (1u << bit);
+			}
+		}
+		if (human.bloodline_slots[1] != data::Bloodline::None ||
+			human.bloodline_slots[2] != data::Bloodline::None) {
+			snap.has_crafted_or_imprinted = true;
+		}
+	}
+	uint32_t roles_count = 0u;
+	for (uint32_t bits = role_mask; bits != 0u; bits &= bits - 1u) {
+		++roles_count;
+	}
+	snap.equipped_weapon_roles = roles_count;
+
+	for (const tribe::Settlement& settlement : m_settlements) {
+		if (settlement.owner != player_id) {
+			continue;
+		}
+		if (settlement.is_capital) {
+			snap.capital_id = settlement.id;
+			snap.capital_pos = settlement.center;
+		} else {
+			++snap.sub_tribe_count;
+		}
+		if (settlement.population >= m_vanguard_rules.min_population &&
+			static_cast<uint32_t>(tribe::stock_amount(settlement.stock, data::ResourceKind::Grain)) >= m_vanguard_rules.cost_grain &&
+			static_cast<uint32_t>(tribe::stock_amount(settlement.stock, data::ResourceKind::Wood)) >= m_vanguard_rules.cost_wood &&
+			static_cast<uint32_t>(tribe::stock_amount(settlement.stock, data::ResourceKind::Stone)) >= m_vanguard_rules.cost_stone) {
+			snap.has_surplus_for_vanguard = true;
+		}
+	}
+
+	if (m_milestones.tutorial_beast.valid()) {
+		if (const agent::Beast* beast = find_beast_in(
+				std::span<const agent::Beast>(m_beasts.beasts),
+				m_milestones.tutorial_beast
+			);
+			beast != nullptr && beast->alive) {
+			snap.tutorial_beast_alive = true;
+			snap.tutorial_beast_pos = beast->pos;
+		}
+	}
+	return snap;
+}
+
+bool WorldSim::grant_starting_supplies(int32_t grain, int32_t wood) noexcept {
+	const tribe::Tribe* player = player_tribe();
+	if (player == nullptr) {
+		return false;
+	}
+	for (tribe::Settlement& settlement : m_settlements) {
+		if (settlement.owner == player->id && settlement.is_capital) {
+			if (grain > 0) {
+				tribe::stock_add(settlement.stock, data::ResourceKind::Grain, grain);
+			}
+			if (wood > 0) {
+				tribe::stock_add(settlement.stock, data::ResourceKind::Wood, wood);
+			}
+			return true;
+		}
+	}
+	return false;
 }
 
 Snapshot WorldSim::snapshot() const {

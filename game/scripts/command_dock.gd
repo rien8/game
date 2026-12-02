@@ -60,6 +60,7 @@ var _status_label: Label = null
 var _error_label: Label = null
 var _subtitle: Label = null
 var _title_label: Label = null
+var _focus_box: Control = null
 
 var _sb_normal: StyleBoxFlat = null
 var _sb_active: StyleBoxFlat = null
@@ -77,6 +78,15 @@ func _ready() -> void:
 	_make_styles()
 	_build_ui()
 	_refresh()
+	var mgr := get_node_or_null("/root/TutorialManager")
+	if mgr != null and _focus_box != null:
+		mgr.register_target("btn_chieftain_focus", _focus_box)
+
+
+func _exit_tree() -> void:
+	var mgr := get_node_or_null("/root/TutorialManager")
+	if mgr != null and _focus_box != null:
+		mgr.unregister_target("btn_chieftain_focus", _focus_box)
 
 
 ## world_shell 打开面板时注入世界实例；独立运行（headless 冒烟）时同样支持先 setup 后入树。
@@ -303,6 +313,7 @@ func _build_labor_section(parent: Control) -> void:
 
 func _build_focus_section(parent: Control) -> void:
 	var box := _section(parent, "发展倾向（单选即下达，submit kind 5）")
+	_focus_box = box.get_parent() as Control
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	box.add_child(row)
@@ -589,7 +600,12 @@ func apply_labor(weights: PackedInt32Array) -> int:
 
 
 func apply_focus(focus: int) -> int:
-	return _submit(5, {"focus": focus}, "设置发展倾向")
+	var code := _submit(5, {"focus": focus}, "设置发展倾向")
+	if code == 0:
+		var mgr := get_node_or_null("/root/TutorialManager")
+		if mgr != null:
+			mgr.notify_focus_selected()
+	return code
 
 
 func apply_governor(mode: int, order: int) -> int:

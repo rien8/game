@@ -19,6 +19,9 @@ const DEFAULT_ZOOM := 0.5
 var map_size_px := Vector2(1536.0, 1536.0)
 
 var _started := false
+var _dragging := false
+var _drag_last_pos := Vector2.ZERO
+var _tutorial_notified := false
 
 
 func _ready() -> void:
@@ -42,23 +45,45 @@ func _process(delta: float) -> void:
 		axis.y += 1.0
 	if axis != Vector2.ZERO:
 		set_center_px(position + axis.normalized() * PAN_SPEED * delta)
+		_notify_camera_used()
 	else:
 		# 每帧保持边界夹取：SubViewport 尺寸变化 / 缩放后不会露出地图外。
 		set_center_px(position)
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not _started or not (event is InputEventMouseButton):
+	if not _started:
 		return
-	var button := event as InputEventMouseButton
-	if not button.pressed:
+	if event is InputEventMouseButton:
+		var button := event as InputEventMouseButton
+		if button.button_index == MOUSE_BUTTON_LEFT or button.button_index == MOUSE_BUTTON_MIDDLE:
+			_dragging = button.pressed
+			_drag_last_pos = button.position
+		elif button.pressed and button.button_index == MOUSE_BUTTON_WHEEL_UP:
+			set_zoom_level(zoom.x * ZOOM_STEP)
+			_notify_camera_used()
+			get_viewport().set_input_as_handled()
+		elif button.pressed and button.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			set_zoom_level(zoom.x / ZOOM_STEP)
+			_notify_camera_used()
+			get_viewport().set_input_as_handled()
+	elif event is InputEventMouseMotion and _dragging:
+		var motion := event as InputEventMouseMotion
+		var delta_px := (motion.position - _drag_last_pos) / maxf(zoom.x, 0.1)
+		_drag_last_pos = motion.position
+		if delta_px.length_squared() > 0.25:
+			set_center_px(position - delta_px)
+			_notify_camera_used()
+			get_viewport().set_input_as_handled()
+
+
+func _notify_camera_used() -> void:
+	if _tutorial_notified:
 		return
-	if button.button_index == MOUSE_BUTTON_WHEEL_UP:
-		set_zoom_level(zoom.x * ZOOM_STEP)
-		get_viewport().set_input_as_handled()
-	elif button.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-		set_zoom_level(zoom.x / ZOOM_STEP)
-		get_viewport().set_input_as_handled()
+	var mgr := get_node_or_null("/root/TutorialManager")
+	if mgr != null:
+		_tutorial_notified = true
+		mgr.notify_camera_used()
 
 
 ## 注入地图像素尺寸（MapRenderer.setup 调用），并立即夹取一次。

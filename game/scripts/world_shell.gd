@@ -4,9 +4,13 @@ extends Control
 
 const Assets := preload("res://scripts/asset_manifest.gd")
 const RunCfg := preload("res://scripts/run_config.gd")
+const Glossary := preload("res://scripts/tutorial/glossary_data.gd")
 const WORLD_MAP_SCENE := preload("res://scenes/world_map.tscn")
 ## P4.5 演武场（战棋覆盖层）：用当前世界 seed/domain 开一场沙盒围猎，返回时世界不动（Q35）。
 const TACTICS_SCENE := preload("res://scenes/tactics.tscn")
+const TUTORIAL_HIGHLIGHT_SCENE := preload("res://scenes/ui/tutorial/tutorial_highlight.tscn")
+const TUTORIAL_CHECKLIST_SCENE := preload("res://scenes/ui/tutorial/tutorial_checklist.tscn")
+const TUTORIAL_TIP_MODAL_SCENE := preload("res://scenes/ui/tutorial/tutorial_tip_modal.tscn")
 
 ## P4.3 五个首领面板：政令坞 / 科技树 / 炼器坊 / 异兽志 / 先遣队。
 const PANEL_SCENES := {
@@ -73,7 +77,11 @@ var _world = null
 var _map_view = null
 var _paused := false
 var _playing := false
+var _sim_speed := 1
 var _auto_accum := 0.0
+var _tutorial_highlight: Control = null
+var _tutorial_checklist: Control = null
+var _tutorial_modal: Control = null
 ## 天机纪事历史（[{ "kind": int, "text": String }]，旧 → 新；渲染时倒序取最近 5 条）。
 var _chronicle: Array = []
 var _run_summary := ""
@@ -102,12 +110,17 @@ var _tactics: Control = null
 @onready var _event_divider: TextureRect = $Margin/Layout/Body/EventPanel/EventVBox/EventDivider
 @onready var _step30_btn: Button = $Margin/Layout/Footer/Step30Button
 @onready var _step1_btn: Button = $Margin/Layout/Footer/Step1Button
-@onready var _pause_btn: Button = $Margin/Layout/Footer/PauseButton
+@onready var _speed_controls: HBoxContainer = $Margin/Layout/Footer/SpeedControls
+@onready var _pause_btn: Button = $Margin/Layout/Footer/SpeedControls/PauseButton
+@onready var _speed_1x_btn: Button = $Margin/Layout/Footer/SpeedControls/Speed1xButton
+@onready var _speed_2x_btn: Button = $Margin/Layout/Footer/SpeedControls/Speed2xButton
+@onready var _speed_4x_btn: Button = $Margin/Layout/Footer/SpeedControls/Speed4xButton
 @onready var _back_btn: Button = $Margin/Layout/Footer/BackButton
 @onready var _tactics_btn: Button = $Margin/Layout/PanelBar/TacticsButton
 @onready var _status: Label = $Margin/Layout/Footer/StatusLabel
 @onready var _error_dialog: AcceptDialog = $ErrorDialog
 @onready var _panel_layer: CanvasLayer = $PanelLayer
+@onready var _tutorial_layer: CanvasLayer = $TutorialLayer
 @onready var _panel_buttons := {
 	"command": $Margin/Layout/PanelBar/CommandDockButton,
 	"tech": $Margin/Layout/PanelBar/TechPanelButton,
@@ -142,7 +155,8 @@ func _ready() -> void:
 		return
 
 	var domain := RunCfg.domain
-	var ok: bool = _world.create(RunCfg.seed_value, domain, RunCfg.scale, RunCfg.difficulty)
+	var safe_start := not RunCfg.skip_tutorial
+	var ok: bool = _world.create(RunCfg.seed_value, domain, RunCfg.scale, RunCfg.difficulty, safe_start)
 	if not ok:
 		_fail("世界生成失败：%s" % _world.last_error())
 		return
@@ -150,11 +164,34 @@ func _ready() -> void:
 	_run_summary = _make_run_summary()
 	_playing = true
 	_paused = false
+	_sim_speed = 1
+	_sync_speed_buttons()
 	_pause_btn.text = "暂停"
 	_step1_btn.grab_focus()
 	_mount_map()
+	_setup_tutorial_ui()
+	_apply_glossary_tooltips()
 	_refresh_all()
 	_set_status("自动推演：每 %.1f 秒 1 天，可随时暂停。" % AUTO_STEP_INTERVAL, SMOKE)
+
+
+func _exit_tree() -> void:
+	var mgr := get_node_or_null("/root/TutorialManager")
+	if mgr != null:
+		if mgr.focus_world_requested.is_connected(_on_tutorial_focus_world):
+			mgr.focus_world_requested.disconnect(_on_tutorial_focus_world)
+		if _speed_controls != null:
+			mgr.unregister_target("speed_controls", _speed_controls)
+		if _panel_buttons.has("command"):
+			mgr.unregister_target("btn_chieftain_focus", _panel_buttons["command"])
+		if _tactics_btn != null:
+			mgr.unregister_target("panel_squad_equip", _tactics_btn)
+			mgr.unregister_target("world_first_beast_marker", _tactics_btn)
+		if _panel_buttons.has("forge"):
+			mgr.unregister_target("btn_forge_or_imprint", _panel_buttons["forge"])
+		if _panel_buttons.has("vanguard"):
+			mgr.unregister_target("btn_dispatch_vanguard", _panel_buttons["vanguard"])
+		mgr.unbind_world_context(self)
 
 
 ## 把 world_map.tscn（P4.2 大地图）挂到中部 SubViewport 里，并把世界交给地图脚本。
@@ -183,10 +220,11 @@ func _fit_map_camera() -> void:
 func _process(delta: float) -> void:
 	if _panel != null or _tactics != null:
 		return
-	if not _playing or _paused or _world == null:
+	if not _playing or _paused or _sim_speed <= 0 or _world == null:
 		return
 	_auto_accum += delta
-	if _auto_accum < AUTO_STEP_INTERVAL:
+	var interval := AUTO_STEP_INTERVAL / float(maxi(1, _sim_speed))
+	if _auto_accum < interval:
 		return
 	_auto_accum = 0.0
 	_advance(1)
@@ -362,7 +400,7 @@ func _apply_styles() -> void:
 
 
 func _wire_buttons() -> void:
-	for button in [_step30_btn, _step1_btn, _pause_btn, _back_btn]:
+	for button in [_step30_btn, _step1_btn, _pause_btn, _speed_1x_btn, _speed_2x_btn, _speed_4x_btn, _back_btn]:
 		_apply_button_skin(button as Button)
 	for id in _panel_buttons.keys():
 		var panel_button: Button = _panel_buttons[id]
@@ -379,6 +417,9 @@ func _wire_buttons() -> void:
 	_step30_btn.pressed.connect(_on_step_30)
 	_step1_btn.pressed.connect(_on_step_1)
 	_pause_btn.pressed.connect(_on_pause)
+	_speed_1x_btn.pressed.connect(func() -> void: set_sim_speed(1, true))
+	_speed_2x_btn.pressed.connect(func() -> void: set_sim_speed(2, true))
+	_speed_4x_btn.pressed.connect(func() -> void: set_sim_speed(4, true))
 	_back_btn.pressed.connect(_on_back)
 	_error_dialog.confirmed.connect(_on_back)
 
@@ -487,6 +528,10 @@ func _on_tactics_closed(result: Dictionary) -> void:
 	]
 	_push_log(text)
 	close_tactics()
+	if winner == 0:
+		var mgr := get_node_or_null("/root/TutorialManager")
+		if mgr != null:
+			mgr.notify_tactics_victory()
 	# 返回世界壳后刷新 HUD / 天机纪事（世界本身未变：沙盒战 Q35 不回写）。
 	_refresh_all()
 	_refresh_map()
@@ -521,6 +566,12 @@ func _advance(days: int) -> void:
 			_push_log("推进失败：%s" % error_text)
 	_refresh_all()
 	_refresh_map()
+	var mgr := get_node_or_null("/root/TutorialManager")
+	if mgr != null:
+		if _world.has_method("pop_event_logs"):
+			mgr.process_world_events(_world.pop_event_logs())
+		mgr.poll_world_state()
+	_refresh_tutorial_marker()
 
 
 ## 每次 step 之后重建大地图（地块 / 灵气 / 迷雾 / 实体 / 领土），并转交事件给事件层。
@@ -655,9 +706,97 @@ func _on_step_1() -> void:
 func _on_pause() -> void:
 	if not _playing:
 		return
-	_paused = not _paused
-	_pause_btn.text = "继续" if _paused else "暂停"
-	_set_status("已暂停自动推演。" if _paused else "继续自动推演（每 %.1f 秒 1 天）。" % AUTO_STEP_INTERVAL, SMOKE)
+	if _paused or _sim_speed == 0:
+		set_sim_speed(1, true)
+	else:
+		set_sim_speed(0, true)
+
+
+func get_sim_speed() -> int:
+	if _paused:
+		return 0
+	return _sim_speed
+
+
+func set_sim_speed(speed: int, from_user: bool = true) -> void:
+	if speed <= 0:
+		_paused = true
+		_pause_btn.text = "继续"
+		_set_status("已暂停自动推演。", SMOKE)
+	else:
+		_paused = false
+		_sim_speed = speed
+		_pause_btn.text = "暂停"
+		_set_status("继续自动推演（%d× 速）。" % _sim_speed, SMOKE)
+	_sync_speed_buttons()
+	if from_user:
+		var mgr := get_node_or_null("/root/TutorialManager")
+		if mgr != null:
+			mgr.notify_speed_changed(speed)
+
+
+func _sync_speed_buttons() -> void:
+	var cur := get_sim_speed()
+	_speed_1x_btn.set_pressed_no_signal(cur == 1)
+	_speed_2x_btn.set_pressed_no_signal(cur == 2)
+	_speed_4x_btn.set_pressed_no_signal(cur == 4)
+
+
+func _setup_tutorial_ui() -> void:
+	var mgr := get_node_or_null("/root/TutorialManager")
+	if mgr == null:
+		return
+	mgr.bind_world_context(_world, self)
+	if not mgr.focus_world_requested.is_connected(_on_tutorial_focus_world):
+		mgr.focus_world_requested.connect(_on_tutorial_focus_world)
+
+	mgr.register_target("speed_controls", _speed_controls)
+	mgr.register_target("btn_chieftain_focus", _panel_buttons["command"])
+	mgr.register_target("panel_squad_equip", _tactics_btn)
+	mgr.register_target("world_first_beast_marker", _tactics_btn)
+	mgr.register_target("btn_forge_or_imprint", _panel_buttons["forge"])
+	mgr.register_target("btn_dispatch_vanguard", _panel_buttons["vanguard"])
+
+	if _tutorial_layer != null:
+		_tutorial_highlight = TUTORIAL_HIGHLIGHT_SCENE.instantiate() as Control
+		_tutorial_checklist = TUTORIAL_CHECKLIST_SCENE.instantiate() as Control
+		_tutorial_modal = TUTORIAL_TIP_MODAL_SCENE.instantiate() as Control
+		_tutorial_layer.add_child(_tutorial_highlight)
+		_tutorial_layer.add_child(_tutorial_checklist)
+		_tutorial_layer.add_child(_tutorial_modal)
+
+	mgr.start_tutorial(RunCfg.skip_tutorial)
+	_refresh_tutorial_marker()
+
+
+func _apply_glossary_tooltips() -> void:
+	if _panel_buttons.has("forge"):
+		Glossary.apply_tooltip(_panel_buttons["forge"], PackedStringArray(["弑兽夺能", "空器之躯"]))
+	if _panel_buttons.has("vanguard"):
+		Glossary.apply_tooltip(_panel_buttons["vanguard"], PackedStringArray(["先遣者"]))
+	if _event_panel != null:
+		Glossary.apply_tooltip(_event_panel, PackedStringArray(["聚灵", "天罚", "煞气"]))
+
+
+func _on_tutorial_focus_world(tile_x: float, tile_y: float) -> void:
+	if _map_view != null and _map_view.has_method("focus_tile"):
+		_map_view.focus_tile(tile_x, tile_y, 0.85)
+
+
+func _refresh_tutorial_marker() -> void:
+	if _map_view == null or _world == null or not _map_view.has_method("set_tutorial_marker"):
+		return
+	var mgr := get_node_or_null("/root/TutorialManager")
+	if mgr == null or not mgr.is_active():
+		_map_view.set_tutorial_marker(0, 0, false)
+		return
+	var snap: Dictionary = _world.get_tutorial_state_snapshot()
+	var alive := bool(snap.get("tutorial_beast_alive", false))
+	_map_view.set_tutorial_marker(
+		int(snap.get("tutorial_beast_x", 0)),
+		int(snap.get("tutorial_beast_y", 0)),
+		alive
+	)
 
 
 func _on_back() -> void:

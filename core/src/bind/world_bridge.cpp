@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -412,6 +413,44 @@ template <std::size_t N>
 }
 
 
+[[nodiscard]] bool is_milestone_kind(core::sim::EventKind p_kind) noexcept {
+	switch (p_kind) {
+		case core::sim::EventKind::MilestoneFirstSpiritGather:
+		case core::sim::EventKind::MilestoneFirstTribulationWarn:
+		case core::sim::EventKind::MilestoneFirstBattleWin:
+		case core::sim::EventKind::MilestoneFirstSubTribeBuilt:
+			return true;
+		default:
+			return false;
+	}
+}
+
+[[nodiscard]] std::string_view event_kind_name(core::sim::EventKind p_kind) noexcept {
+	switch (p_kind) {
+		case core::sim::EventKind::MilestoneFirstSpiritGather: return "MILESTONE_FIRST_SPIRIT_GATHER";
+		case core::sim::EventKind::MilestoneFirstTribulationWarn: return "MILESTONE_FIRST_TRIBULATION_WARN";
+		case core::sim::EventKind::MilestoneFirstBattleWin: return "MILESTONE_FIRST_BATTLE_WIN";
+		case core::sim::EventKind::MilestoneFirstSubTribeBuilt: return "MILESTONE_FIRST_SUB_TRIBE_BUILT";
+		default: return {};
+	}
+}
+
+[[nodiscard]] godot::Dictionary event_to_dict(const core::sim::Event &p_event) {
+	godot::Dictionary item{};
+	item["kind"] = static_cast<int64_t>(p_event.kind);
+	item["kind_name"] = bind::to_godot_string(event_kind_name(p_event.kind));
+	item["tick"] = p_event.tick;
+	item["primary_kind"] = static_cast<int64_t>(p_event.primary.kind);
+	item["primary_index"] = static_cast<int64_t>(p_event.primary.index);
+	item["pos_x"] = static_cast<int64_t>(p_event.pos.x);
+	item["pos_y"] = static_cast<int64_t>(p_event.pos.y);
+	item["tribe"] = static_cast<int64_t>(p_event.tribe.raw());
+	item["settlement"] = static_cast<int64_t>(p_event.settlement.raw());
+	item["value"] = static_cast<int64_t>(p_event.value);
+	item["aux"] = static_cast<int64_t>(p_event.aux);
+	return item;
+}
+
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -422,12 +461,14 @@ bool DahuangWorld::create(
 	int64_t p_seed,
 	int64_t p_domain,
 	int64_t p_scale,
-	int64_t p_difficulty
+	int64_t p_difficulty,
+	bool p_tutorial_safe_start
 ) {
 	clear_error();
 	return guarded(false, [&]() -> bool {
 		m_world.reset();
 		m_events.clear();
+		m_event_queue.clear();
 
 		if (p_domain < -1 || p_domain >= static_cast<int64_t>(core::data::Domain::Count)) {
 			set_error(bind::to_godot_string("create: domain must be -1 (random) or 0..4"));
@@ -455,6 +496,7 @@ bool DahuangWorld::create(
 		// 开局人口取档位上界（与 sim_cli/leader_bot 口径一致），保证 seed 固定的
 		// headless 冒烟一定能看到 humans > 0。
 		config.population = core::data::scale_def(config.scale).pop_max;
+		config.tutorial_safe_start = p_tutorial_safe_start;
 
 		return create_world(config, "create");
 	});
@@ -469,12 +511,14 @@ bool DahuangWorld::create_with_setup(
 	int64_t p_scale,
 	int64_t p_difficulty,
 	int64_t p_population,
-	godot::PackedInt32Array p_fate_spend_kinds
+	godot::PackedInt32Array p_fate_spend_kinds,
+	bool p_tutorial_safe_start
 ) {
 	clear_error();
 	return guarded(false, [&]() -> bool {
 		m_world.reset();
 		m_events.clear();
+		m_event_queue.clear();
 
 		if (p_domain < -1 || p_domain >= static_cast<int64_t>(core::data::Domain::Count)) {
 			set_error(bind::to_godot_string(
@@ -549,6 +593,7 @@ bool DahuangWorld::create_with_setup(
 			}
 		}
 		config.fate_spend_count = static_cast<uint8_t>(spend_count);
+		config.tutorial_safe_start = p_tutorial_safe_start;
 
 		return create_world(config, "create_with_setup");
 	});
@@ -578,11 +623,19 @@ int64_t DahuangWorld::step(int64_t p_days) {
 		}
 		const int64_t max_days = static_cast<int64_t>(std::numeric_limits<uint32_t>::max());
 		const int64_t days = p_days < max_days ? p_days : max_days;
-		m_world->step(static_cast<uint32_t>(days));
-		// WorldSim 的事件日志每 tick 开头清空：step 之后这里只剩最后一个 tick 的事件，
-		// 必须在下次推进前深拷贝出来（zero-copy 原则下也不持有其内部 span）。
-		const std::span<const core::sim::Event> events = m_world->events().events();
-		m_events.assign(events.begin(), events.end());
+		constexpr std::size_t QUEUE_CAP = 512;
+		for (int64_t day = 0; day < days; ++day) {
+			m_world->step(1u);
+			const std::span<const core::sim::Event> day_events = m_world->events().events();
+			for (const core::sim::Event &event : day_events) {
+				if (m_event_queue.size() < QUEUE_CAP || is_milestone_kind(event.kind)) {
+					m_event_queue.push_back(event);
+				}
+			}
+			if (day + 1 == days) {
+				m_events.assign(day_events.begin(), day_events.end());
+			}
+		}
 		return days;
 	});
 }
@@ -1022,21 +1075,68 @@ godot::Array DahuangWorld::events() const {
 			return godot::Array{};
 		}
 		for (int64_t index = 0; index < count; ++index) {
-			const core::sim::Event &event = m_events[static_cast<std::size_t>(index)];
-			godot::Dictionary item{};
-			item["kind"] = static_cast<int64_t>(event.kind);
-			item["tick"] = event.tick;
-			item["primary_kind"] = static_cast<int64_t>(event.primary.kind);
-			item["primary_index"] = static_cast<int64_t>(event.primary.index);
-			item["pos_x"] = static_cast<int64_t>(event.pos.x);
-			item["pos_y"] = static_cast<int64_t>(event.pos.y);
-			item["tribe"] = static_cast<int64_t>(event.tribe.raw());
-			item["settlement"] = static_cast<int64_t>(event.settlement.raw());
-			item["value"] = static_cast<int64_t>(event.value);
-			item["aux"] = static_cast<int64_t>(event.aux);
-			result[index] = item;
+			result[index] = event_to_dict(m_events[static_cast<std::size_t>(index)]);
 		}
 		return result;
+	});
+}
+
+godot::Array DahuangWorld::pop_event_logs() {
+	clear_error();
+	return guarded(godot::Array{}, [&]() -> godot::Array {
+		godot::Array result;
+		const int64_t count = static_cast<int64_t>(m_event_queue.size());
+		if (count == 0) {
+			return result;
+		}
+		if (result.resize(count) != 0) {
+			set_error(bind::to_godot_string("pop_event_logs: failed to allocate array"));
+			return godot::Array{};
+		}
+		for (int64_t index = 0; index < count; ++index) {
+			result[index] = event_to_dict(m_event_queue[static_cast<std::size_t>(index)]);
+		}
+		m_event_queue.clear();
+		return result;
+	});
+}
+
+godot::Dictionary DahuangWorld::get_tutorial_state_snapshot() const {
+	clear_error();
+	return guarded(godot::Dictionary{}, [&]() -> godot::Dictionary {
+		godot::Dictionary result{};
+		if (!m_world) {
+			set_error(bind::to_godot_string("get_tutorial_state_snapshot: world not created"));
+			return result;
+		}
+		const core::sim::TutorialStateSnapshot snap = m_world->tutorial_state();
+		result["has_selected_focus"] = snap.has_selected_focus;
+		result["equipped_weapon_roles"] = static_cast<int64_t>(snap.equipped_weapon_roles);
+		result["battles_won"] = static_cast<int64_t>(snap.battles_won);
+		result["has_crafted_or_imprinted"] = snap.has_crafted_or_imprinted;
+		result["sub_tribe_count"] = static_cast<int64_t>(snap.sub_tribe_count);
+		result["has_surplus_for_vanguard"] = snap.has_surplus_for_vanguard;
+		result["tutorial_beast_id"] = static_cast<int64_t>(snap.tutorial_beast.raw());
+		result["tutorial_beast_alive"] = snap.tutorial_beast_alive;
+		result["tutorial_beast_x"] = static_cast<int64_t>(snap.tutorial_beast_pos.x);
+		result["tutorial_beast_y"] = static_cast<int64_t>(snap.tutorial_beast_pos.y);
+		result["capital_id"] = static_cast<int64_t>(snap.capital_id.raw());
+		result["capital_x"] = static_cast<int64_t>(snap.capital_pos.x);
+		result["capital_y"] = static_cast<int64_t>(snap.capital_pos.y);
+		return result;
+	});
+}
+
+bool DahuangWorld::grant_tutorial_reward(double p_food, double p_wood) {
+	clear_error();
+	return guarded(false, [&]() -> bool {
+		if (!m_world) {
+			set_error(bind::to_godot_string("grant_tutorial_reward: world not created"));
+			return false;
+		}
+		const int32_t grain = p_food > 0.0 ? static_cast<int32_t>(std::llround(p_food)) : 0;
+		const int32_t wood = p_wood > 0.0 ? static_cast<int32_t>(std::llround(p_wood)) : 0;
+		return m_world->grant_starting_supplies(grain, wood);
 	});
 }
 
@@ -1295,6 +1395,11 @@ int64_t DahuangWorld::submit_command(int64_t p_kind, godot::Dictionary p_params)
 			set_error(bind::error_text("submit_command", ack.error()));
 			return -static_cast<int64_t>(ack.error());
 		}
+		for (const core::sim::Event &event : m_world->events().events()) {
+			if (is_milestone_kind(event.kind)) {
+				m_event_queue.push_back(event);
+			}
+		}
 		return 0;
 	});
 }
@@ -1317,8 +1422,9 @@ godot::String DahuangWorld::core_version() {
 
 void DahuangWorld::_bind_methods() {
 	godot::ClassDB::bind_method(
-		godot::D_METHOD("create", "seed", "domain", "scale", "difficulty"),
-		&DahuangWorld::create
+		godot::D_METHOD("create", "seed", "domain", "scale", "difficulty", "tutorial_safe_start"),
+		&DahuangWorld::create,
+		DEFVAL(false)
 	);
 	godot::ClassDB::bind_method(
 		godot::D_METHOD(
@@ -1328,9 +1434,11 @@ void DahuangWorld::_bind_methods() {
 			"scale",
 			"difficulty",
 			"population",
-			"fate_spend_kinds"
+			"fate_spend_kinds",
+			"tutorial_safe_start"
 		),
-		&DahuangWorld::create_with_setup
+		&DahuangWorld::create_with_setup,
+		DEFVAL(false)
 	);
 	godot::ClassDB::bind_method(godot::D_METHOD("step", "days"), &DahuangWorld::step);
 	godot::ClassDB::bind_method(godot::D_METHOD("tick"), &DahuangWorld::tick);
@@ -1338,6 +1446,15 @@ void DahuangWorld::_bind_methods() {
 	godot::ClassDB::bind_method(godot::D_METHOD("stats"), &DahuangWorld::stats);
 	godot::ClassDB::bind_method(godot::D_METHOD("snapshot"), &DahuangWorld::snapshot);
 	godot::ClassDB::bind_method(godot::D_METHOD("events"), &DahuangWorld::events);
+	godot::ClassDB::bind_method(godot::D_METHOD("pop_event_logs"), &DahuangWorld::pop_event_logs);
+	godot::ClassDB::bind_method(
+		godot::D_METHOD("get_tutorial_state_snapshot"),
+		&DahuangWorld::get_tutorial_state_snapshot
+	);
+	godot::ClassDB::bind_method(
+		godot::D_METHOD("grant_tutorial_reward", "food", "wood"),
+		&DahuangWorld::grant_tutorial_reward
+	);
 	godot::ClassDB::bind_method(godot::D_METHOD("last_error"), &DahuangWorld::last_error);
 	godot::ClassDB::bind_method(
 		godot::D_METHOD("submit_command", "kind", "params"),

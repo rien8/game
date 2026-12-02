@@ -1,0 +1,16 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/tutorial/tutorial_tooltip_popup.gd" id="1_tip"]
+
+[node name="TutorialTooltipPopup" type="PanelContainer"]
+visible = false
+offset_right = 200.0
+offset_bottom = 44.0
+mouse_filter = 2
+script = ExtResource("1_tip")
+
+[node name="Label" type="Label" parent="."]
+layout_mode = 2
+mouse_filter = 2
+text = "提示"
+autowrap_mode = 3

@@ -13,6 +13,8 @@ extends Control
 
 signal closed
 
+const Glossary := preload("res://scripts/tutorial/glossary_data.gd")
+
 const GOLD := Color("#D4B475")
 const PAPER := Color("#F0EBE1")
 const SMOKE := Color("#9BA0A6")
@@ -55,6 +57,7 @@ var _team_count_label: Label = null
 var _subtitle: Label = null
 var _status_label: Label = null
 var _error_label: Label = null
+var _form_button: Button = null
 
 var _sb_normal: StyleBoxFlat = null
 var _sb_active: StyleBoxFlat = null
@@ -73,6 +76,15 @@ func _ready() -> void:
 	_make_styles()
 	_build_ui()
 	_refresh()
+	var mgr := get_node_or_null("/root/TutorialManager")
+	if mgr != null and _form_button != null:
+		mgr.register_target("btn_dispatch_vanguard", _form_button)
+
+
+func _exit_tree() -> void:
+	var mgr := get_node_or_null("/root/TutorialManager")
+	if mgr != null and _form_button != null:
+		mgr.unregister_target("btn_dispatch_vanguard", _form_button)
 
 
 func setup(world) -> void:
@@ -293,9 +305,11 @@ func _build_form(parent: Control) -> void:
 	var form_button := Button.new()
 	form_button.text = "组建先遣队"
 	form_button.custom_minimum_size = Vector2(0, 38)
+	Glossary.attach_text(form_button, Glossary.get_definition("先遣者"))
 	_apply_button_skin(form_button, true)
 	form_button.pressed.connect(_on_form_pressed)
 	box.add_child(form_button)
+	_form_button = form_button
 
 	_form_hint = _make_label(
 		"成员自动从首都存活族人中挑选（snapshot().humans，settlement==首都）。", SMOKE, 11

@@ -50,7 +50,13 @@ public:
 
 	// 建世界：seed 任意（含 0/负数，按位转 uint64）；domain < 0 = 随机出生域；
 	// 失败时 last_error() 给出 core::Error 字符串并返回 false。
-	bool create(int64_t p_seed, int64_t p_domain, int64_t p_scale, int64_t p_difficulty);
+	bool create(
+		int64_t p_seed,
+		int64_t p_domain,
+		int64_t p_scale,
+		int64_t p_difficulty,
+		bool p_tutorial_safe_start = false
+	);
 
 	// Q36：带开局定制的建世界（只增重载，create() 行为不变，等价于
 	// population = -1 + 空消费数组）。
@@ -66,7 +72,8 @@ public:
 		int64_t p_scale,
 		int64_t p_difficulty,
 		int64_t p_population,
-		godot::PackedInt32Array p_fate_spend_kinds
+		godot::PackedInt32Array p_fate_spend_kinds,
+		bool p_tutorial_safe_start = false
 	);
 
 	// 推进 N 天（1 tick = 1 天）。返回实际推进天数；未建世界 / N<=0 返回 0。
@@ -78,6 +85,9 @@ public:
 	[[nodiscard]] godot::Dictionary stats() const;
 	[[nodiscard]] godot::Dictionary snapshot() const;
 	[[nodiscard]] godot::Array events() const; // 本 tick 事件的深拷贝
+	[[nodiscard]] godot::Array pop_event_logs(); // 取出并清空累积事件（含里程碑）
+	[[nodiscard]] godot::Dictionary get_tutorial_state_snapshot() const;
+	bool grant_tutorial_reward(double p_food, double p_wood);
 	[[nodiscard]] godot::String last_error() const;
 
 	// 指令：kind = core::sim::Command variant 下标（0..12，含 Submit 名表见 .cpp）。
@@ -153,6 +163,7 @@ private:
 	// 因此 step() 后立刻把 span 里的记录复制到本 vector（Event 是平凡值类型，
 	// text_key 目前恒为空 span，深拷贝安全）。
 	std::vector<core::sim::Event> m_events{};
+	std::vector<core::sim::Event> m_event_queue{};
 	mutable godot::String m_last_error{};
 };
 
